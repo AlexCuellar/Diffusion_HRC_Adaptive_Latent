@@ -258,6 +258,7 @@ class TrajectoryDiffusion:
         obs_batches = [dataset[i]["obs"] for i in idxs]
         nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
         obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
+        obs_cond = 0.0 * torch.ones_like(obs_cond)
         if getattr(dataset, "cluster_tag_dim", 0):
             if dataset.cluster_tag_dim != 2:
                 raise ValueError(
@@ -319,11 +320,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "sine_neg_sine_100.zarr"), help="Zarr path from generate_sine_neg_sine_dataset.py")
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion"), help="Where to save weights and normalization stats.")
-    parser.add_argument("--pred-horizon", type=int, default=64)
+    parser.add_argument("--pred-horizon", type=int, default=32) # Normally 64
     parser.add_argument("--obs-horizon", type=int, default=2)
     parser.add_argument("--action-horizon", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--epochs", type=int, default=300) # Normally 150
+    parser.add_argument("--epochs", type=int, default=150) # Normally 150
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--sample-trajectories", default=True, help="Sample trajectories after training.")

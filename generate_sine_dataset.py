@@ -26,7 +26,7 @@ from diffusion.replay_buffer import ReplayBuffer
 
 def one_cycle_angles(num_steps: int) -> np.ndarray:
     """One full period on [0, 2*pi), length num_steps."""
-    return np.linspace(0.0, 2.0 * np.pi, num_steps, endpoint=False)
+    return np.linspace(0.0, 0.5 * np.pi, num_steps, endpoint=False)
 
 
 def build_episode(
