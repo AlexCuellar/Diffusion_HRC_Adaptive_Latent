@@ -2,7 +2,8 @@
 Build and save 100 synthetic trajectories (50 sine first-cycle, 50 neg_sine first-cycle)
 as a zarr dataset compatible with diffusion/replay_buffer.py and diffusion/dataset.py.
 
-Each episode stores a separate `cluster` series (shape (T, 1), float32): 0 = sine, 1 = neg_sine.
+Each episode stores a separate `cluster` series (shape (T, 2), float32) as one-hot:
+``[1, 0]`` = sine (cluster 0), ``[0, 1]`` = neg_sine (cluster 1).
 This is not part of `state` / observations; it is only used as a conditioning tag for diffusion.
 """
 from __future__ import annotations
@@ -78,14 +79,16 @@ def main() -> None:
     store = zarr.DirectoryStore(out_path)
     buffer = ReplayBuffer.create_empty_zarr(storage=store)
 
+    oh0 = np.array([[1.0, 0.0]], dtype=np.float32)
+    oh1 = np.array([[0.0, 1.0]], dtype=np.float32)
     for a in amp_sine:
         s, a_ = build_episode("sine", float(a), args.num_steps, rng)
-        cluster = np.full((args.num_steps, 1), 0.0, dtype=np.float32)
+        cluster = np.repeat(oh0, args.num_steps, axis=0)
         buffer.add_episode({"state": s, "action": a_, "cluster": cluster})
 
     for a in amp_neg_sin:
         s, a_ = build_episode("neg_sine", float(a), args.num_steps, rng)
-        cluster = np.full((args.num_steps, 1), 1.0, dtype=np.float32)
+        cluster = np.repeat(oh1, args.num_steps, axis=0)
         buffer.add_episode({"state": s, "action": a_, "cluster": cluster})
 
     print(f"Wrote {buffer.n_episodes} episodes, {buffer.n_steps} steps -> {out_path}")

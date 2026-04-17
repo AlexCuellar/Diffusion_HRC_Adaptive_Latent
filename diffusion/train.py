@@ -97,9 +97,13 @@ def train(
         obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1)
         if p_cluster_override is not None:
             assert cluster_stats is not None
-            raw_row = np.full((1, cdim), p_cluster_override, dtype=np.float32)
+            if cdim != 2:
+                raise ValueError(
+                    f"p_cluster conditioning expects 2D one-hot cluster stats, got cluster_tag_dim={cdim}"
+                )
+            p = float(p_cluster_override)
+            raw_row = np.array([[p, 1.0 - p]], dtype=np.float32)
             row = normalize_data(raw_row, cluster_stats)[0]
-            print(f"Row: {row}, p_cluster_override: {p_cluster_override}")
             cluster_cond = torch.from_numpy(np.tile(row, (B, 1))).to(
                 device=device, dtype=nobs.dtype
             )
@@ -142,13 +146,6 @@ def train(
                         n1 = B - n0
                         row_ix = _sample_stratified_indices(idx0, idx1, n0, n1, rng)
                         samples = [dataset[int(i)] for i in row_ix]
-                        # Check if p_cluster represents the cluster of the samples
-                        cluster_counts = np.zeros(2)
-                        for sample in samples:
-                            cluster = 0 if sample["action"][16, 0] < 0 else 1
-                            cluster_counts[cluster] += 1
-                        print(f"Cluster counts: {cluster_counts}, p_cluster: {p_cluster}")
-
                         nbatch = default_collate(samples)
                         loss_cpu = run_step(nbatch, p_cluster)
                         epoch_loss.append(loss_cpu)

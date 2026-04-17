@@ -1,5 +1,6 @@
 checkpoints/*
 data/*
+diffusion/__pycache__/*
 __pycache__/*
 .vscode/*
 .cursor/*

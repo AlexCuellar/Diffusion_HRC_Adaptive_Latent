@@ -10,8 +10,9 @@
 #@markdown  - Pads the beginning and the end of each episode with repetition
 #@markdown  - key `obs`: shape (obs_horizon, obs_dim)
 #@markdown  - key `action`: shape (pred_horizon, action_dim)
-#@markdown  - key `cluster` (optional, separate zarr series): shape (1, cluster_dim) per sample,
-#@markdown    constant 0/1 (sine vs neg_sine) along the episode, not part of `obs`
+#@markdown  - key `cluster` (optional, separate zarr series): shape (1, 2) one-hot per sample,
+#@markdown    ``[1, 0]`` = cluster 0, ``[0, 1]`` = cluster 1. Zarr may store legacy shape ``(T, 1)``
+#@markdown    with scalar 0/1; it is converted to one-hot when loading.
 
 import numpy as np
 import torch
@@ -110,9 +111,18 @@ class PushTStateDataset(torch.utils.data.Dataset):
             # (N, obs_dim)
             'obs': dataset_root['data']['state'][:],
         }
-        if 'cluster' in dataset_root['data']:
-            train_data['cluster'] = dataset_root['data']['cluster'][:]
-        self.cluster_tag_dim = train_data['cluster'].shape[1] if 'cluster' in train_data else 0
+        if "cluster" in dataset_root["data"]:
+            c = np.asarray(dataset_root["data"]["cluster"][:], dtype=np.float32)
+            if c.ndim != 2:
+                raise ValueError(f"cluster must be 2D (N, C), got shape {c.shape}")
+            if c.shape[1] == 1:
+                z = (c[:, 0] >= 0.5).astype(np.float32)
+                train_data["cluster"] = np.stack([1.0 - z, z], axis=1).astype(np.float32)
+            elif c.shape[1] == 2:
+                train_data["cluster"] = c
+            else:
+                raise ValueError(f"cluster must have 1 or 2 columns, got {c.shape[1]}")
+        self.cluster_tag_dim = train_data["cluster"].shape[1] if "cluster" in train_data else 0
         print("ACTION SHAPE: ", train_data["action"].shape)
         print("OBS SHAPE: ", train_data["obs"].shape)
         if self.cluster_tag_dim:
@@ -159,8 +169,8 @@ class PushTStateDataset(torch.utils.data.Dataset):
             idx1: list[int] = []
             for i in range(len(self.indices)):
                 buf_start = int(self.indices[i, 0])
-                v = float(raw_c[buf_start, 0])
-                (idx0 if v < 0.5 else idx1).append(i)
+                label = int(np.argmax(raw_c[buf_start]))
+                (idx0 if label == 0 else idx1).append(i)
             self._indices_cluster0 = np.asarray(idx0, dtype=np.int64)
             self._indices_cluster1 = np.asarray(idx1, dtype=np.int64)
         else:

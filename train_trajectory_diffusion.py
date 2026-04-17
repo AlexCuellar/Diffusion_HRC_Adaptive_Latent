@@ -235,9 +235,14 @@ class TrajectoryDiffusion:
         dataset: PushTStateDataset,
         num_samples: int,
         num_inference_steps: int | None = None,
-        cluster_bias: float = 0.5,
+        p_cluster: float = 0.5,
     ) -> np.ndarray:
-        """DDPM sampling in normalized action space using random obs windows from ``dataset``."""
+        """DDPM sampling in normalized action space using random obs windows from ``dataset``.
+
+        If the dataset has cluster conditioning (2D one-hot in zarr), every sample uses the
+        same soft label ``[p_cluster, 1 - p_cluster]`` (raw), then normalized like training.
+        Observations are already normalized by the dataset and are not re-normalized here.
+        """
         if self.noise_pred_net is None or self.noise_scheduler is None:
             raise RuntimeError("Call train() or load_checkpoint() before sampling.")
         self.noise_pred_net.eval()
@@ -251,19 +256,18 @@ class TrajectoryDiffusion:
         rng = np.random.default_rng(0)
         idxs = rng.integers(0, len(dataset), size=num_samples)
         obs_batches = [dataset[i]["obs"] for i in idxs]
-        nobs = torch.from_numpy(np.stack(obs_batches, axis=0))
-        obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1)
-        print("OBS COND SHAPE: ", obs_cond.shape)
+        nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
+        obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
         if getattr(dataset, "cluster_tag_dim", 0):
-            cluster_batches = [dataset[i]["cluster"] for i in idxs]
-            nc = torch.from_numpy(np.stack(cluster_batches, axis=0))
-            nc = nc.reshape(num_samples, -1).to(dtype=nobs.dtype)
-            nc = cluster_bias * torch.ones_like(nc) 
-            print("NC SHAPE: ", nc.shape)
-            # Normalize obs_cond and nc
-            obs_cond = normalize_data(obs_cond, dataset.stats["obs"])
-            nc = normalize_data(nc, dataset.stats["cluster"])
-            obs_cond = torch.cat([obs_cond, nc], dim=-1).to(self.device)
+            if dataset.cluster_tag_dim != 2:
+                raise ValueError(
+                    f"Sampling expects 2D one-hot cluster (dim 2), got {dataset.cluster_tag_dim}"
+                )
+            p = float(p_cluster)
+            raw_nc = np.tile(np.array([[p, 1.0 - p]], dtype=np.float32), (num_samples, 1))
+            nc_np = normalize_data(raw_nc, dataset.stats["cluster"])
+            nc = torch.from_numpy(nc_np).to(device=self.device, dtype=obs_cond.dtype)
+            obs_cond = torch.cat([obs_cond, nc], dim=-1)
 
         action_dim = dataset.stats["action"]["min"].shape[0]
         sample = torch.randn(num_samples, pred_horizon, action_dim, device=self.device)
@@ -282,14 +286,19 @@ class TrajectoryDiffusion:
         save_path: str,
         num_samples: int,
         num_inference_steps: int | None = None,
-        cluster_bias: float = 0.5,
+        p_cluster: float = 0.5,
         title: str = "DDPM samples (unnormalized actions)",
     ) -> np.ndarray:
         """
         Sample trajectories, unnormalize actions with ``dataset.stats``, plot to ``save_path``,
         and return unnormalized samples as ``numpy.ndarray``.
         """
-        norm = self.sample_trajectories(dataset, num_samples=num_samples, num_inference_steps=num_inference_steps, cluster_bias=cluster_bias)
+        norm = self.sample_trajectories(
+            dataset,
+            num_samples=num_samples,
+            num_inference_steps=num_inference_steps,
+            p_cluster=p_cluster,
+        )
         real_scale = unnormalize_data(norm, dataset.stats["action"])
         # Count number of trajectories in each cluster
         print("real_scale shape: ", real_scale.shape)
@@ -320,8 +329,10 @@ def main() -> None:
     parser.add_argument("--sample-trajectories", default=True, help="Sample trajectories after training.")
     parser.add_argument("--load-checkpoint", type=str, default="", help="Path to checkpoint to load.")
     parser.add_argument("--plot-path", type=str, default="", help="PNG path for sampled trajectories (default: <checkpoint-dir>/sampled_trajectories.png).")
-    parser.add_argument("--cluster-bias", type=float, default=0.05, help="Bias for cluster sampling.")
+    parser.add_argument("--p-cluster", type=float,default=0.0, help="Soft cluster conditioning [p, 1-p] (raw) when sampling with cluster data.")
+    parser.add_argument("--cluster-bias", type=float,default=None, help="Deprecated alias for --p-cluster (if set, overrides --p-cluster).")
     args = parser.parse_args()
+    p_cluster = float(args.cluster_bias) if args.cluster_bias is not None else float(args.p_cluster)
 
     device = torch.device(args.device)
     dataset_path = os.path.expanduser(args.dataset)
@@ -348,10 +359,10 @@ def main() -> None:
             num_workers=args.num_workers,
             checkpoint_dir=args.checkpoint_dir
         )
-
-    if args.sample_trajectories:
-        print("Sampling and plotting trajectories")
-        td.sample_and_plot(dataset, save_path=args.plot_path, num_samples=200, cluster_bias=args.cluster_bias)
+    for p_cluster in [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]:
+        if args.sample_trajectories:
+            print("Sampling and plotting trajectories")
+            td.sample_and_plot(dataset, save_path=args.plot_path.replace(".png", f"_p_cluster_{p_cluster}.png"), num_samples=1000, p_cluster=p_cluster)
 
 
 if __name__ == "__main__":
