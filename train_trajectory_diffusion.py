@@ -148,8 +148,9 @@ class TrajectoryDiffusion:
         """
         action_dim = dataset.stats["action"]["min"].shape[0]
         obs_dim = dataset.stats["obs"]["min"].shape[0]
-        cluster_tag_dim = getattr(dataset, "cluster_tag_dim", 0)
-        global_cond_dim = dataset.obs_horizon * obs_dim + cluster_tag_dim
+        embed_dim = int(getattr(dataset, "embedding_dim", 0))
+        cluster_tag_dim = int(getattr(dataset, "cluster_tag_dim", 0))
+        global_cond_dim = dataset.obs_horizon * obs_dim + embed_dim + cluster_tag_dim
 
         self.build_model(action_dim, global_cond_dim)
 
@@ -181,6 +182,7 @@ class TrajectoryDiffusion:
             "action_horizon": dataset.action_horizon,
             "action_dim": int(action_dim),
             "obs_dim": int(obs_dim),
+            "embedding_dim": embed_dim,
             "cluster_tag_dim": int(cluster_tag_dim),
             "num_train_timesteps": self.noise_scheduler.config.num_train_timesteps,
         }
@@ -211,8 +213,9 @@ class TrajectoryDiffusion:
         action_dim = int(cfg["action_dim"])
         obs_dim = int(cfg["obs_dim"])
         obs_horizon = int(cfg["obs_horizon"])
+        embedding_dim = int(cfg.get("embedding_dim", 0))
         cluster_tag_dim = int(cfg.get("cluster_tag_dim", 0))
-        global_cond_dim = obs_horizon * obs_dim + cluster_tag_dim
+        global_cond_dim = obs_horizon * obs_dim + embedding_dim + cluster_tag_dim
 
         self.num_train_timesteps = int(cfg.get("num_train_timesteps", self.num_train_timesteps))
         self.build_model(action_dim, global_cond_dim)
@@ -236,11 +239,18 @@ class TrajectoryDiffusion:
         num_samples: int,
         num_inference_steps: int | None = None,
         p_cluster: float = 0.5,
+        *,
+        embedding: np.ndarray | None = None,
     ) -> np.ndarray:
         """DDPM sampling in normalized action space using random obs windows from ``dataset``.
 
-        If the dataset has cluster conditioning (2D one-hot in zarr), every sample uses the
-        same soft label ``[p_cluster, 1 - p_cluster]`` (raw), then normalized like training.
+        Conditioning:
+        - If ``dataset.embedding_dim > 0``, concatenates a per-row embedding (normalized like
+          training). Supply ``embedding`` (raw, shape ``(E,)`` or ``(num_samples, E)``), or
+          ``embed_alpha`` in ``[0, 1]`` to blend mean embeddings of cluster 0 vs 1 (when
+          available), or leave both unset to sample random episode embeddings from the dataset.
+        - Else if cluster tags are used for the model, applies the legacy soft cluster
+          ``[p_cluster, 1 - p_cluster]`` (raw) normalized with ``dataset.stats['cluster']``.
         Observations are already normalized by the dataset and are not re-normalized here.
         """
         if self.noise_pred_net is None or self.noise_scheduler is None:
@@ -259,7 +269,28 @@ class TrajectoryDiffusion:
         nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
         obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
         obs_cond = 0.0 * torch.ones_like(obs_cond)
-        if getattr(dataset, "cluster_tag_dim", 0):
+        embed_dim = int(getattr(dataset, "embedding_dim", 0))
+        if embed_dim > 0:
+            if "embedding" not in dataset.stats:
+                raise KeyError("Dataset stats missing 'embedding'; pass episode_embeddings when building the dataset.")
+            if embedding is not None:
+                raw = np.asarray(embedding, dtype=np.float32)
+                if raw.ndim == 1:
+                    raw = np.tile(raw[None, :], (num_samples, 1))
+                elif raw.ndim == 2 and raw.shape[0] == 1:
+                    raw = np.tile(raw, (num_samples, 1))
+                if raw.shape != (num_samples, embed_dim):
+                    raise ValueError(f"embedding must be (E,) or ({num_samples}, {embed_dim}), got {raw.shape}")
+                emb_np = normalize_data(raw, dataset.stats["embedding"])
+            else:
+                ep_emb = dataset._episode_emb_norm
+                if ep_emb is None:
+                    raise RuntimeError("Internal episode embeddings missing on dataset.")
+                ep_ids = rng.integers(0, ep_emb.shape[0], size=num_samples)
+                emb_np = ep_emb[ep_ids]
+            nc = torch.from_numpy(emb_np).to(device=self.device, dtype=obs_cond.dtype)
+            obs_cond = torch.cat([obs_cond, nc], dim=-1)
+        elif getattr(dataset, "cluster_tag_dim", 0):
             if dataset.cluster_tag_dim != 2:
                 raise ValueError(
                     f"Sampling expects 2D one-hot cluster (dim 2), got {dataset.cluster_tag_dim}"
@@ -288,6 +319,7 @@ class TrajectoryDiffusion:
         num_samples: int,
         num_inference_steps: int | None = None,
         p_cluster: float = 0.5,
+        embedding: np.ndarray | None = None,
         title: str = "DDPM samples (unnormalized actions)",
     ) -> np.ndarray:
         """
@@ -299,6 +331,7 @@ class TrajectoryDiffusion:
             num_samples=num_samples,
             num_inference_steps=num_inference_steps,
             p_cluster=p_cluster,
+            embedding=embedding,
         )
         real_scale = unnormalize_data(norm, dataset.stats["action"])
         # Count number of trajectories in each cluster
@@ -319,6 +352,7 @@ class TrajectoryDiffusion:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "sine_neg_sine_100.zarr"), help="Zarr path from generate_sine_neg_sine_dataset.py")
+    parser.add_argument("--episode-embeddings", type=str, default="", help="Path to embeddings.npy (n_episodes, E) from trajectory_embedding training; conditions diffusion instead of cluster tags.")
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion"), help="Where to save weights and normalization stats.")
     parser.add_argument("--pred-horizon", type=int, default=32) # Normally 64
     parser.add_argument("--obs-horizon", type=int, default=2)
@@ -330,7 +364,7 @@ def main() -> None:
     parser.add_argument("--sample-trajectories", default=True, help="Sample trajectories after training.")
     parser.add_argument("--load-checkpoint", type=str, default="", help="Path to checkpoint to load.")
     parser.add_argument("--plot-path", type=str, default="", help="PNG path for sampled trajectories (default: <checkpoint-dir>/sampled_trajectories.png).")
-    parser.add_argument("--p-cluster", type=float,default=0.0, help="Soft cluster conditioning [p, 1-p] (raw) when sampling with cluster data.")
+    parser.add_argument("--p-cluster", type=float,default=0.0, help="Soft cluster conditioning [p, 1-p] (raw) when sampling legacy cluster-conditioned checkpoints.")
     parser.add_argument("--cluster-bias", type=float,default=None, help="Deprecated alias for --p-cluster (if set, overrides --p-cluster).")
     args = parser.parse_args()
     p_cluster = float(args.cluster_bias) if args.cluster_bias is not None else float(args.p_cluster)
@@ -340,11 +374,13 @@ def main() -> None:
     if not os.path.isdir(dataset_path):
         raise FileNotFoundError(f"Dataset not found: {dataset_path}. Run generate_sine_neg_sine_dataset.py first.")
 
+    emb_path = str(args.episode_embeddings).strip()
     dataset = PushTStateDataset(
         dataset_path=dataset_path,
         pred_horizon=args.pred_horizon,
         obs_horizon=args.obs_horizon,
         action_horizon=args.action_horizon,
+        episode_embeddings=emb_path if emb_path else None,
     )
 
     td = TrajectoryDiffusion(device=device)
@@ -360,10 +396,28 @@ def main() -> None:
             num_workers=args.num_workers,
             checkpoint_dir=args.checkpoint_dir
         )
-    for p_cluster in [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]:
-        if args.sample_trajectories:
-            print("Sampling and plotting trajectories")
-            td.sample_and_plot(dataset, save_path=args.plot_path.replace(".png", f"_p_cluster_{p_cluster}.png"), num_samples=1000, p_cluster=p_cluster)
+    default_plot = str(Path(args.checkpoint_dir) / "sampled_trajectories.png")
+    plot_base = args.plot_path or default_plot
+    stem, suf = os.path.splitext(plot_base)
+    if not suf:
+        stem, suf = plot_base, ".png"
+
+    if args.sample_trajectories:
+        print("Sampling and plotting trajectories")
+        if getattr(dataset, "embedding_dim", 0) > 0:
+            td.sample_and_plot(
+                dataset,
+                save_path=f"{stem}_embed_random{suf}",
+                num_samples=1000,
+            )
+        else:
+            for p in [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]:
+                td.sample_and_plot(
+                    dataset,
+                    save_path=f"{stem}_p_cluster_{p}{suf}",
+                    num_samples=1000,
+                    p_cluster=float(p),
+                )
 
 
 if __name__ == "__main__":

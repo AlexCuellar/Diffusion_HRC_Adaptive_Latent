@@ -80,8 +80,11 @@ def train(
         num_training_steps=len(dataloader) * num_epochs
     )
 
+    use_embedding = bool(dataset is not None and getattr(dataset, "embedding_dim", 0) > 0)
     use_stratified_cluster = bool(
-        dataset is not None and getattr(dataset, "cluster_tag_dim", 0) > 0
+        not use_embedding
+        and dataset is not None
+        and getattr(dataset, "cluster_tag_dim", 0) > 0
     )
     cluster_stats = dataset.stats["cluster"] if use_stratified_cluster else None
     cdim = int(dataset.cluster_tag_dim) if use_stratified_cluster else 0
@@ -108,6 +111,9 @@ def train(
                 device=device, dtype=nobs.dtype
             )
             obs_cond = torch.cat([obs_cond, cluster_cond], dim=-1)
+        elif "embedding" in nbatch:
+            emb = nbatch["embedding"].to(device).reshape(B, -1).to(dtype=nobs.dtype)
+            obs_cond = torch.cat([obs_cond, emb], dim=-1)
         elif "cluster" in nbatch:
             cluster_cond = nbatch["cluster"].to(device).reshape(B, -1)
             cluster_cond = cluster_cond.to(dtype=nobs.dtype)
@@ -134,7 +140,13 @@ def train(
     with tqdm(range(num_epochs), desc='Epoch') as tglobal:
         for epoch_idx in tglobal:
             epoch_loss = list()
-            if use_stratified_cluster:
+            if use_embedding:
+                with tqdm(dataloader, desc='Batch', leave=False) as tepoch:
+                    for nbatch in tepoch:
+                        loss_cpu = run_step(nbatch, None)
+                        epoch_loss.append(loss_cpu)
+                        tepoch.set_postfix(loss=loss_cpu)
+            elif use_stratified_cluster:
                 ds_len = len(dataset)
                 bs = dataloader.batch_size
                 drop_last = getattr(dataloader, "drop_last", False)

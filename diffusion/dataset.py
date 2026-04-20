@@ -10,14 +10,19 @@
 #@markdown  - Pads the beginning and the end of each episode with repetition
 #@markdown  - key `obs`: shape (obs_horizon, obs_dim)
 #@markdown  - key `action`: shape (pred_horizon, action_dim)
-#@markdown  - key `cluster` (optional, separate zarr series): shape (1, 2) one-hot per sample,
-#@markdown    ``[1, 0]`` = cluster 0, ``[0, 1]`` = cluster 1. Zarr may store legacy shape ``(T, 1)``
-#@markdown    with scalar 0/1; it is converted to one-hot when loading.
+#@markdown  - key ``cluster`` (optional zarr series): kept for **evaluation / stratified loaders only**
+#@markdown    when ``episode_embeddings`` is set; it is **not** fed to the model in that mode.
+#@markdown    Shape (1, 2) one-hot per sample when returned; zarr may use legacy ``(T, 1)`` scalars.
+#@markdown  - key ``embedding`` (optional): per-episode trajectory embedding, shape ``(1, E)``,
+#@markdown    when ``episode_embeddings`` is provided (model conditioning replaces cluster tags).
+
+import os
+from pathlib import Path
+from typing import Optional, Union
 
 import numpy as np
 import torch
 import zarr
-import os
 
 
 def create_sample_indices(
@@ -98,9 +103,16 @@ def make_mixed_horizon_indices(dense_prefix=16, total_horizon=96, sparse_stride=
 
 # dataset
 class PushTStateDataset(torch.utils.data.Dataset):
-    def __init__(self, dataset_path,
-                 pred_horizon, obs_horizon, action_horizon,
-                 raw_pred_horizon=None, action_sample_indices=None):
+    def __init__(
+        self,
+        dataset_path,
+        pred_horizon,
+        obs_horizon,
+        action_horizon,
+        raw_pred_horizon=None,
+        action_sample_indices=None,
+        episode_embeddings: Union[str, Path, np.ndarray, None] = None,
+    ):
 
         # read from zarr dataset
         dataset_root = zarr.open(dataset_path, 'r')
@@ -111,18 +123,47 @@ class PushTStateDataset(torch.utils.data.Dataset):
             # (N, obs_dim)
             'obs': dataset_root['data']['state'][:],
         }
+        cluster_full: Optional[np.ndarray] = None
         if "cluster" in dataset_root["data"]:
             c = np.asarray(dataset_root["data"]["cluster"][:], dtype=np.float32)
             if c.ndim != 2:
                 raise ValueError(f"cluster must be 2D (N, C), got shape {c.shape}")
             if c.shape[1] == 1:
                 z = (c[:, 0] >= 0.5).astype(np.float32)
-                train_data["cluster"] = np.stack([1.0 - z, z], axis=1).astype(np.float32)
+                cluster_full = np.stack([1.0 - z, z], axis=1).astype(np.float32)
             elif c.shape[1] == 2:
-                train_data["cluster"] = c
+                cluster_full = c
             else:
                 raise ValueError(f"cluster must have 1 or 2 columns, got {c.shape[1]}")
-        self.cluster_tag_dim = train_data["cluster"].shape[1] if "cluster" in train_data else 0
+            if episode_embeddings is None:
+                train_data["cluster"] = cluster_full
+
+        self.embedding_dim = 0
+        self._episode_emb_norm: Optional[np.ndarray] = None
+        self._episode_cluster_id: Optional[np.ndarray] = None
+
+        emb_stats: Optional[dict] = None
+        if episode_embeddings is not None:
+            if isinstance(episode_embeddings, (str, Path)):
+                emb_path = os.path.expanduser(str(episode_embeddings))
+                emb_raw = np.load(emb_path)
+            else:
+                emb_raw = np.asarray(episode_embeddings, dtype=np.float32)
+            if emb_raw.ndim != 2:
+                raise ValueError(f"episode_embeddings must be (n_episodes, E), got {emb_raw.shape}")
+            n_eps = len(dataset_root["meta"]["episode_ends"])
+            if emb_raw.shape[0] != n_eps:
+                raise ValueError(
+                    f"episode_embeddings rows ({emb_raw.shape[0]}) must match n_episodes ({n_eps})"
+                )
+            self.embedding_dim = int(emb_raw.shape[1])
+            emb_stats = get_data_stats(emb_raw)
+            self._episode_emb_norm = normalize_data(emb_raw, emb_stats).astype(np.float32)
+            self.cluster_tag_dim = 0
+            print("EPISODE EMBEDDINGS: ", emb_raw.shape)
+        else:
+            self.cluster_tag_dim = train_data["cluster"].shape[1] if "cluster" in train_data else 0
+
         print("ACTION SHAPE: ", train_data["action"].shape)
         print("OBS SHAPE: ", train_data["obs"].shape)
         if self.cluster_tag_dim:
@@ -157,16 +198,46 @@ class PushTStateDataset(torch.utils.data.Dataset):
         for key, data in train_data.items():
             stats[key] = get_data_stats(data)
             normalized_train_data[key] = normalize_data(data, stats[key])
+        if emb_stats is not None:
+            stats["embedding"] = emb_stats
 
         self.indices = indices
         self.stats = stats
         self.normalized_train_data = normalized_train_data
 
-        # Per-sample binary cluster (from raw zarr), for stratified training batches
-        if self.cluster_tag_dim:
+        ends = np.asarray(episode_ends, dtype=np.int64)
+        self._sample_episode_ids = np.zeros(len(self.indices), dtype=np.int64)
+        for i in range(len(self.indices)):
+            buf_start = int(self.indices[i, 0])
+            self._sample_episode_ids[i] = int(np.digitize(buf_start, ends))
+
+        n_eps = len(ends)
+        self._episode_cluster_id = None
+        self._eval_cluster_by_sample: Optional[np.ndarray] = None
+        if cluster_full is not None:
+            self._eval_cluster_by_sample = np.zeros(len(self.indices), dtype=np.int64)
+            ep_starts = np.zeros_like(ends)
+            ep_starts[1:] = ends[:-1]
+            self._episode_cluster_id = np.zeros(n_eps, dtype=np.int64)
+            for ep in range(n_eps):
+                s0 = int(ep_starts[ep])
+                self._episode_cluster_id[ep] = int(np.argmax(cluster_full[s0]))
+            for i in range(len(self.indices)):
+                buf_start = int(self.indices[i, 0])
+                self._eval_cluster_by_sample[i] = int(np.argmax(cluster_full[buf_start]))
+
+        # Per-sample cluster index pools (stratified legacy training, or eval helpers)
+        if cluster_full is not None:
+            raw_labels = self._eval_cluster_by_sample
+            assert raw_labels is not None
+            idx0 = [i for i in range(len(self.indices)) if int(raw_labels[i]) == 0]
+            idx1 = [i for i in range(len(self.indices)) if int(raw_labels[i]) == 1]
+            self._indices_cluster0 = np.asarray(idx0, dtype=np.int64)
+            self._indices_cluster1 = np.asarray(idx1, dtype=np.int64)
+        elif self.cluster_tag_dim:
             raw_c = train_data["cluster"]
-            idx0: list[int] = []
-            idx1: list[int] = []
+            idx0 = []
+            idx1 = []
             for i in range(len(self.indices)):
                 buf_start = int(self.indices[i, 0])
                 label = int(np.argmax(raw_c[buf_start]))
@@ -205,7 +276,14 @@ class PushTStateDataset(torch.utils.data.Dataset):
         # discard unused observations
         nsample['obs'] = nsample['obs'][:self.obs_horizon,:]
         nsample['action'] = nsample['action'][self.action_sample_indices, :]
-        if self.cluster_tag_dim:
+        if self.embedding_dim > 0:
+            assert self._episode_emb_norm is not None
+            ep = int(self._sample_episode_ids[idx])
+            emb = self._episode_emb_norm[ep]
+            nsample["embedding"] = emb.reshape(1, -1).astype(np.float32)
+        elif self.cluster_tag_dim:
             # Episode-constant tag: one timestep is enough (same value along T)
             nsample['cluster'] = nsample['cluster'][:1]
+        if self.embedding_dim > 0 and self._eval_cluster_by_sample is not None:
+            nsample["cluster_eval"] = torch.tensor(int(self._eval_cluster_by_sample[idx]), dtype=torch.long)
         return nsample
