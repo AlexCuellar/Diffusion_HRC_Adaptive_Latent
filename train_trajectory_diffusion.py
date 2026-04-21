@@ -111,6 +111,7 @@ class TrajectoryDiffusion:
         self.noise_scheduler: DDPMScheduler | None = None
         self._config: dict[str, Any] | None = None
         self._norm_stats: dict[str, dict[str, np.ndarray]] | None = None
+        self._embedding_gmm: Any = None
 
     def build_model(self, action_dim: int, global_cond_dim: int) -> None:
         """Construct U-Net and DDPM scheduler for the given dimensions."""
@@ -232,6 +233,12 @@ class TrajectoryDiffusion:
         self._norm_stats = _load_norm_stats(stats_path)
         self._config = cfg
 
+    def load_embedding_gmm(self, path: str | Path) -> None:
+        """Load a fitted :class:`Embeddings_GMM.GMM.AdaptiveBehaviorGMM` (joblib) for embedding conditioning."""
+        from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
+
+        self._embedding_gmm = AdaptiveBehaviorGMM.load(path)
+
     @torch.no_grad()
     def sample_trajectories(
         self,
@@ -241,14 +248,16 @@ class TrajectoryDiffusion:
         p_cluster: float = 0.5,
         *,
         embedding: np.ndarray | None = None,
+        embedding_gmm: Any = None,
     ) -> np.ndarray:
         """DDPM sampling in normalized action space using random obs windows from ``dataset``.
 
         Conditioning:
-        - If ``dataset.embedding_dim > 0``, concatenates a per-row embedding (normalized like
-          training). Supply ``embedding`` (raw, shape ``(E,)`` or ``(num_samples, E)``), or
-          ``embed_alpha`` in ``[0, 1]`` to blend mean embeddings of cluster 0 vs 1 (when
-          available), or leave both unset to sample random episode embeddings from the dataset.
+        - If ``dataset.embedding_dim > 0``, uses per-row embeddings already in the **normalized**
+          diffusion space (same as ``dataset._episode_emb_norm``). Priority: explicit
+          ``embedding`` (raw values passed through ``normalize_data`` with ``stats['embedding']``),
+          else ``embedding_gmm`` or :meth:`load_embedding_gmm` (samples from the fitted GMM in
+          normalized space), else random rows from ``dataset._episode_emb_norm``.
         - Else if cluster tags are used for the model, applies the legacy soft cluster
           ``[p_cluster, 1 - p_cluster]`` (raw) normalized with ``dataset.stats['cluster']``.
         Observations are already normalized by the dataset and are not re-normalized here.
@@ -273,7 +282,14 @@ class TrajectoryDiffusion:
         if embed_dim > 0:
             if "embedding" not in dataset.stats:
                 raise KeyError("Dataset stats missing 'embedding'; pass episode_embeddings when building the dataset.")
-            if embedding is not None:
+            gmm = embedding_gmm if embedding_gmm is not None else self._embedding_gmm
+            if gmm is not None:
+                print("Sampling from GMM")
+                gd = int(gmm.embedding_dim)
+                if gd != embed_dim:
+                    raise ValueError(f"GMM embedding dim {gd} != dataset embedding_dim {embed_dim}")
+                emb_np = np.asarray(gmm.sample_behavior(num_samples), dtype=np.float32)
+            elif embedding is not None:
                 raw = np.asarray(embedding, dtype=np.float32)
                 if raw.ndim == 1:
                     raw = np.tile(raw[None, :], (num_samples, 1))
@@ -320,6 +336,7 @@ class TrajectoryDiffusion:
         num_inference_steps: int | None = None,
         p_cluster: float = 0.5,
         embedding: np.ndarray | None = None,
+        embedding_gmm: Any = None,
         title: str = "DDPM samples (unnormalized actions)",
     ) -> np.ndarray:
         """
@@ -332,6 +349,7 @@ class TrajectoryDiffusion:
             num_inference_steps=num_inference_steps,
             p_cluster=p_cluster,
             embedding=embedding,
+            embedding_gmm=embedding_gmm,
         )
         real_scale = unnormalize_data(norm, dataset.stats["action"])
         # Count number of trajectories in each cluster
@@ -353,6 +371,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "sine_neg_sine_100.zarr"), help="Zarr path from generate_sine_neg_sine_dataset.py")
     parser.add_argument("--episode-embeddings", type=str, default="", help="Path to embeddings.npy (n_episodes, E) from trajectory_embedding training; conditions diffusion instead of cluster tags.")
+    parser.add_argument("--embedding-gmm", type=str, default="", help="Optional joblib path from Embeddings_GMM/fit_embedding_gmm.py; sampling uses GMM instead of random episode embeddings when set.")
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion"), help="Where to save weights and normalization stats.")
     parser.add_argument("--pred-horizon", type=int, default=32) # Normally 64
     parser.add_argument("--obs-horizon", type=int, default=2)
@@ -396,6 +415,11 @@ def main() -> None:
             num_workers=args.num_workers,
             checkpoint_dir=args.checkpoint_dir
         )
+    gmm_path = str(args.embedding_gmm).strip()
+    if gmm_path:
+        td.load_embedding_gmm(gmm_path)
+        print(f"Loaded embedding GMM from {gmm_path}")
+
     default_plot = str(Path(args.checkpoint_dir) / "sampled_trajectories.png")
     plot_base = args.plot_path or default_plot
     stem, suf = os.path.splitext(plot_base)
@@ -405,9 +429,10 @@ def main() -> None:
     if args.sample_trajectories:
         print("Sampling and plotting trajectories")
         if getattr(dataset, "embedding_dim", 0) > 0:
+            tag = "embed_gmm" if td._embedding_gmm is not None else "embed_random"
             td.sample_and_plot(
                 dataset,
-                save_path=f"{stem}_embed_random{suf}",
+                save_path=f"{stem}_{tag}{suf}",
                 num_samples=1000,
             )
         else:

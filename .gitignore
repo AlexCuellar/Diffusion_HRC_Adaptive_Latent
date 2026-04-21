@@ -2,6 +2,7 @@ checkpoints/*
 data/*
 diffusion/__pycache__/*
 trajectory_embedding/__pycache__/*
+Embeddings_GMM/__pycache__/*
 __pycache__/*
 .vscode/*
 .cursor/*
