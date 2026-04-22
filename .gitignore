@@ -6,3 +6,5 @@ Embeddings_GMM/__pycache__/*
 __pycache__/*
 .vscode/*
 .cursor/*
+Embeddings_GMM/incremental_gmm_test_calinon.py
+Embeddings_GMM/incremental_gmm_test_cappe.py

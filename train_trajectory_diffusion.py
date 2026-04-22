@@ -277,7 +277,7 @@ class TrajectoryDiffusion:
         obs_batches = [dataset[i]["obs"] for i in idxs]
         nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
         obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
-        obs_cond = 0.0 * torch.ones_like(obs_cond)
+        obs_cond = 0.2 * torch.ones_like(obs_cond)
         embed_dim = int(getattr(dataset, "embedding_dim", 0))
         if embed_dim > 0:
             if "embedding" not in dataset.stats:
@@ -433,6 +433,19 @@ def main() -> None:
             td.sample_and_plot(
                 dataset,
                 save_path=f"{stem}_{tag}{suf}",
+                num_samples=1000,
+            )
+            # Update the GMM with the same sample 50 times
+            sampled_embedding = td._embedding_gmm.sample_behavior(1)
+            for i in range(50):
+                td._embedding_gmm.update_posterior(sampled_embedding)
+            print("Updated GMM with sample 50 times")
+            print(td._embedding_gmm.pi)
+            print(td._embedding_gmm.mu)
+            print(td._embedding_gmm.sigma)
+            td.sample_and_plot(
+                dataset,
+                save_path=f"{stem}_updated_gmm_{tag}{suf}",
                 num_samples=1000,
             )
         else:
