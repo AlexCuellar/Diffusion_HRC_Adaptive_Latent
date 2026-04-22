@@ -334,7 +334,7 @@ class TrajectoryDiffusion:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "sine_neg_sine_100.zarr"), help="Zarr from generate_sine_dataset.py")
-    parser.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_embedding_sine" / "embeddings.npy"), help="embeddings.npy (n_episodes, E) from trajectory encoder training.")
+    parser.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_sine" / "embeddings.npy"), help="embeddings.npy (n_episodes, E) from trajectory encoder training.")
     parser.add_argument("--embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm.joblib"), help="Joblib from Embeddings_GMM/fit_embedding_gmm.py (required when sampling).")
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion"))
     parser.add_argument("--pred-horizon", type=int, default=32)
@@ -393,14 +393,14 @@ def main() -> None:
                 "GMM-conditioned sampling runs by default. Pass --embedding-gmm PATH, or use --skip-sampling."
             )
         print("Sampling and plotting trajectories (GMM conditioning)")
-        td.sample_and_plot(
-            dataset,
-            save_path=f"{stem}_gmm{suf}",
-            num_samples=1000,
-        )
+        # td.sample_and_plot(
+        #     dataset,
+        #     save_path=f"{stem}_gmm{suf}",
+        #     num_samples=1000,
+        # )
         # Sample 1 embedding from the GMM
         sampled_embedding = td._embedding_gmm.sample_behavior(1)
-        sampled_embedding = np.array([1, .8]).reshape(1, -1)
+        sampled_embedding = np.array([.6, .7]).reshape(1, -1)
         # Personalize GMM with the sampled embedding 4 times
         for i in range(20):
             td._embedding_gmm.update_posterior(sampled_embedding)

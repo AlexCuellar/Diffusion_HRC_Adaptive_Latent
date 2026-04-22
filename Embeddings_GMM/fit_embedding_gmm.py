@@ -2,6 +2,8 @@
 """
 Fit a Bayesian GMM on episode embeddings in the **same normalized space** as diffusion
 (``PushTStateDataset._episode_emb_norm``), save the model, and optionally plot.
+``--episode-embeddings`` may point to ``trajectory_embedding`` or ``trajectory_embedding_vae``
+outputs (same ``(n_episodes, E)`` ``.npy`` layout).
 
 Example::
 
@@ -33,7 +35,7 @@ from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dataset", type=str, default=_ROOT / "data" / "sine_neg_sine_100.zarr", help="Zarr dataset path.")
-    p.add_argument("--episode-embeddings", type=str, default=_ROOT / "checkpoints" / "trajectory_embedding_sine" / "embeddings.npy", help="embeddings.npy (n_episodes, E).")
+    p.add_argument("--episode-embeddings", type=str, default=_ROOT / "checkpoints" / "trajectory_vae_sine" / "embeddings.npy", help="embeddings.npy (n_episodes, E).")
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)
     p.add_argument("--action-horizon", type=int, default=1)
