@@ -78,7 +78,7 @@ def main() -> None:
     sampled_embeddings = gmm.sample_behavior(10000)
     print(f"Sampled {sampled_embeddings.shape[0]} embeddings from the GMM")
     # Plot the sampled embeddings
-    gmm.plot_embedding_space(sampled_embeddings, "checkpoints/GMM/sampled_embeddings.png")
+    gmm.plot_embedding_space(sampled_embeddings, _ROOT / "results" / "plots" / "GMM" / "sampled_embeddings.png")
     print(f"Wrote plot -> sampled_embeddings.png")
 
 if __name__ == "__main__":

@@ -122,7 +122,7 @@ def main() -> None:
         ckpt_dir = Path(out["checkpoint_dir"])
         emb = np.load(ckpt_dir / "embeddings.npy")
         _, _, cluster_ids = load_episode_states(dataset_path)
-        _maybe_plot(emb, cluster_ids, ckpt_dir / "embedding_pca2.png")
+        _maybe_plot(_REPO_ROOT / "results" / "plots" / "trajectory_embedding" / "embedding_pca2.png")
 
 
 if __name__ == "__main__":
