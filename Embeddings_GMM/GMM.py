@@ -79,21 +79,6 @@ class AdaptiveBehaviorGMM:
 
         self._update_parameters()
 
-    def _reinit_from_sklearn_model(self) -> None:
-        """Rebuild s0,s1,s2 and pi,mu,sigma from a fitted sklearn GaussianMixture (legacy load)."""
-        if self.model is None:
-            raise ValueError("No sklearn model to rebuild from.")
-        gm = self.model
-        self.D = int(gm.means_.shape[1])
-        self.n_components = int(gm.n_components)
-        self.s0 = np.asarray(gm.weights_, dtype=np.float64).copy()
-        self.s1 = gm.means_ * self.s0[:, np.newaxis]
-        self.s2 = np.zeros((self.n_components, self.D, self.D), dtype=np.float64)
-        for k in range(self.n_components):
-            outer_mean = np.outer(gm.means_[k], gm.means_[k])
-            self.s2[k] = (gm.covariances_[k] + outer_mean) * gm.weights_[k]
-        self._update_parameters()
-
     def _update_parameters(self) -> None:
         """M-step: sufficient statistics -> pi, mu, sigma."""
         s0 = np.maximum(self.s0, 1e-16)
@@ -163,35 +148,6 @@ class AdaptiveBehaviorGMM:
         joblib.dump(payload, path)
 
     @classmethod
-    def _from_state_dict(cls, data: dict[str, Any]) -> "AdaptiveBehaviorGMM":
-        inst = object.__new__(cls)
-        inst.n_components = int(data["n_components"])
-        inst.D = int(data["D"])
-        inst.learning_rate = float(data["learning_rate"])
-        inst.max_iter = int(data.get("max_iter", 200000))
-        inst.random_state = data.get("random_state")
-        inst._weight_concentration_prior = float(data.get("weight_concentration_prior", 1e5))
-        inst.model = None
-        inst.s0 = np.asarray(data["s0"], dtype=np.float64)
-        inst.s1 = np.asarray(data["s1"], dtype=np.float64)
-        inst.s2 = np.asarray(data["s2"], dtype=np.float64)
-        inst._update_parameters()
-        return inst
-
-    @classmethod
-    def _from_legacy_joblib_dict(cls, data: dict[str, Any]) -> "AdaptiveBehaviorGMM":
-        """v1 payload: only sklearn ``model`` (+ hyperparameters)."""
-        inst = object.__new__(cls)
-        inst.n_components = int(data.get("n_components", data["model"].n_components))
-        inst.learning_rate = float(data.get("learning_rate", 0.1))
-        inst.max_iter = int(data.get("max_iter", 200000))
-        inst.random_state = data.get("random_state")
-        inst._weight_concentration_prior = float(data.get("weight_concentration_prior", 1e5))
-        inst.model = data["model"]
-        inst._reinit_from_sklearn_model()
-        return inst
-
-    @classmethod
     def load(cls, path: Union[str, Path]) -> "AdaptiveBehaviorGMM":
         path = Path(os.path.expanduser(str(path)))
         data: Any = joblib.load(path)
@@ -208,7 +164,6 @@ class AdaptiveBehaviorGMM:
         inst.s2 = np.asarray(data["s2"], dtype=np.float64)
         inst._update_parameters()
         return inst
-
 
     def plot_embedding_space(
         self,
