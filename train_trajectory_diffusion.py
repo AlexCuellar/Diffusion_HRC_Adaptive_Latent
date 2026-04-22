@@ -258,7 +258,7 @@ class TrajectoryDiffusion:
         obs_batches = [dataset[i]["obs"] for i in idxs]
         nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
         obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
-        obs_cond = 0.2 * torch.ones_like(obs_cond)
+        obs_cond = 0.0 * torch.ones_like(obs_cond)
 
         embed_dim = int(dataset.embedding_dim)
         if "embedding" not in dataset.stats:
@@ -345,7 +345,7 @@ def main() -> None:
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--skip-sampling", action="store_true", help="If set, do not run GMM-conditioned sampling after train/load (no --embedding-gmm needed).")
-    parser.add_argument("--load-checkpoint", type=str, default="", help="Checkpoint dir to load instead of training.")
+    parser.add_argument("--load-checkpoint", type=str, default="", help="Checkpoint dir to load instead of training (example: checkpoints/trajectory_diffusion).")
     parser.add_argument("--plot-path", type=str, default=str(_ROOT / "results" / "plots" / "trajectory_diffusion" / "sampled_trajectories.png"), help="PNG base path (default: <checkpoint-dir>/sampled_trajectories.png).")
     args = parser.parse_args()
 
@@ -400,11 +400,15 @@ def main() -> None:
         )
         # Sample 1 embedding from the GMM
         sampled_embedding = td._embedding_gmm.sample_behavior(1)
+        sampled_embedding = np.array([1, .8]).reshape(1, -1)
         # Personalize GMM with the sampled embedding 4 times
-        for i in range(4):
+        for i in range(20):
             td._embedding_gmm.update_posterior(sampled_embedding)
         # Plot the personalized GMM
         td._embedding_gmm.plot_embedding_space(sampled_embedding, _ROOT / "results" / "plots" / "GMM" / "personalized_gmm.png")
+        print(f"gmm pi: {td._embedding_gmm.pi}")
+        print(f"gmm mu: {td._embedding_gmm.mu}")
+        print(f"gmm sigma: {td._embedding_gmm.sigma}")
         print(f"Wrote plot -> personalized_gmm.png")
         # Sample 1000 trajectories from the personalized GMM
         td.sample_and_plot(

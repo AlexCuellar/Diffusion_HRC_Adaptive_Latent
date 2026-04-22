@@ -73,8 +73,8 @@ def main() -> None:
         os.makedirs(parent, exist_ok=True)
 
     # Two tight amplitude bands so clusters stay obvious (sine vs neg_sine shape).
-    amp_sine = rng.uniform(0.94, 1.06, size=50)
-    amp_neg_sin = rng.uniform(0.94, 1.06, size=50)
+    amp_sine = rng.uniform(0.6, 1.4, size=50)
+    amp_neg_sin = rng.uniform(0.6, 1.4, size=50)
 
     store = zarr.DirectoryStore(out_path)
     buffer = ReplayBuffer.create_empty_zarr(storage=store)

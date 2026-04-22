@@ -202,7 +202,7 @@ class AdaptiveBehaviorGMM:
             fig, ax = plt.subplots(figsize=(7, 6))
             ax.scatter(Z[:, 0], Z[:, 1], s=14, c="#2c3e50", alpha=alpha_points, label="data", zorder=1)
             for k in range(K):
-                if w[k] < 5e-2:
+                if w[k] < 5e-8:
                     continue
                 if d > 2 and pca is not None:
                     m = pca.transform(means[k : k + 1])
