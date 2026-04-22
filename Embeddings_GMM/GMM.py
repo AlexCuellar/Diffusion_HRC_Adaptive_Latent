@@ -18,6 +18,7 @@ import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.mixture import GaussianMixture
 from scipy.stats import multivariate_normal
+from matplotlib.patches import Ellipse
 
 ArrayLike = Union[np.ndarray, list]
 
@@ -210,7 +211,19 @@ class AdaptiveBehaviorGMM:
                 else:
                     m = means[k : k + 1, :2]
                     mc = covs[k, :2, :2]
-                _draw_cov_ellipse(ax, m[0], mc, edgecolor="C3", facecolor="none", lw=1.2, alpha=0.85, zorder=2)
+                cov = np.asarray(mc, dtype=np.float64)
+                mean = np.asarray(m[0], dtype=np.float64).reshape(2)
+                vals, vecs = np.linalg.eigh(cov)
+                vals = np.maximum(vals, 1e-12)
+                order = vals.argsort()[::-1]
+                vals, vecs = vals[order], vecs[:, order]
+                theta = float(np.degrees(np.arctan2(vecs[1, 0], vecs[0, 0])))
+                chi2 = 5.991
+                width = 2.0 * float(np.sqrt(vals[0] * chi2))
+                height = 2.0 * float(np.sqrt(vals[1] * chi2))
+                ell = Ellipse(xy=mean, width=width, height=height, angle=theta)
+                ell.set_alpha(np.clip(self.pi[k]*.7, 0, 1)) # Scale alpha for visibility
+                ax.add_patch(ell)
                 ax.scatter(float(m[0, 0]), float(m[0, 1]), s=40, marker="x", c="C1", zorder=3)
             ax.set_xlabel("dim 1" if d == 2 else "PC1")
             ax.set_ylabel("dim 2" if d == 2 else "PC2")
@@ -234,20 +247,3 @@ class AdaptiveBehaviorGMM:
             fig.tight_layout()
             fig.savefig(path, dpi=dpi)
             plt.close(fig)
-
-
-def _draw_cov_ellipse(ax, mean: np.ndarray, cov: np.ndarray, **kwargs) -> None:
-    from matplotlib.patches import Ellipse
-
-    cov = np.asarray(cov, dtype=np.float64)
-    mean = np.asarray(mean, dtype=np.float64).reshape(2)
-    vals, vecs = np.linalg.eigh(cov)
-    vals = np.maximum(vals, 1e-12)
-    order = vals.argsort()[::-1]
-    vals, vecs = vals[order], vecs[:, order]
-    theta = float(np.degrees(np.arctan2(vecs[1, 0], vecs[0, 0])))
-    chi2 = 5.991
-    width = 2.0 * float(np.sqrt(vals[0] * chi2))
-    height = 2.0 * float(np.sqrt(vals[1] * chi2))
-    ell = Ellipse(xy=mean, width=width, height=height, angle=theta, **kwargs)
-    ax.add_patch(ell)

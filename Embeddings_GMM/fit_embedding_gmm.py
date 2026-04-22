@@ -37,7 +37,7 @@ def main() -> None:
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)
     p.add_argument("--action-horizon", type=int, default=1)
-    p.add_argument("--n-components", type=int, default=2)
+    p.add_argument("--n-components", type=int, default=4)
     p.add_argument("--weight-concentration-prior", type=float, default=1e-3)
     p.add_argument("--max-iter", type=int, default=300)
     p.add_argument("--seed", type=int, default=0)

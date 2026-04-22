@@ -435,14 +435,12 @@ def main() -> None:
                 save_path=f"{stem}_{tag}{suf}",
                 num_samples=1000,
             )
-            # Update the GMM with the same sample 50 times
             sampled_embedding = td._embedding_gmm.sample_behavior(1)
-            for i in range(50):
+            for i in range(4):
                 td._embedding_gmm.update_posterior(sampled_embedding)
-            print("Updated GMM with sample 50 times")
+            print("Updated GMM with sample 4 times")
             print(td._embedding_gmm.pi)
-            print(td._embedding_gmm.mu)
-            print(td._embedding_gmm.sigma)
+            td._embedding_gmm.plot_embedding_space(sampled_embedding, "checkpoints/GMM/sampled_embeddings.png")
             td.sample_and_plot(
                 dataset,
                 save_path=f"{stem}_updated_gmm_{tag}{suf}",
