@@ -302,10 +302,20 @@ class FetchGame:
         trajs: Optional[list[list[tuple[float, float]]]] = None,
         *,
         update_window: bool = True,
+        traj_line_width: int = 0,
+        traj_point_radius: int = 5,
+        traj_line_color: Optional[tuple[int, int, int]] = None,
+        traj_colors: Optional[list[tuple[int, int, int]]] = None,
     ) -> np.ndarray:
         """
         Draw the scene onto ``self.screen``. If ``mode == "human"`` and ``update_window``,
         blit to the pygame window and pump events.
+
+        When ``trajs`` is set, each path is drawn as circles of radius ``traj_point_radius``
+        (use ``0`` to skip). If ``traj_line_width > 0`` and a path has at least two points,
+        ``pygame.draw.lines`` is used between consecutive samples (good for dense overlays).
+        If ``traj_colors`` is set, entry ``i`` overrides the line and point color for ``trajs[i]``;
+        otherwise ``traj_line_color`` (default black) is used for every path.
 
         Returns an RGB uint8 array (H, W, 3).
         """
@@ -338,11 +348,22 @@ class FetchGame:
                 self.screen.blit(img, (int(ax - img_size // 2), int(ay - img_size // 2)))
 
         if trajs is not None:
-            for traj in trajs:
-                for point in traj:
-                    pygame.draw.circle(
-                        self.screen, self.BLACK, (int(point[0]), int(point[1])), 5
-                    )
+            default_line = traj_line_color if traj_line_color is not None else self.BLACK
+            for i, traj in enumerate(trajs):
+                line_color = default_line
+                if traj_colors is not None and i < len(traj_colors):
+                    line_color = traj_colors[i]
+                if len(traj) >= 2 and traj_line_width > 0:
+                    pts = [(int(p[0]), int(p[1])) for p in traj]
+                    pygame.draw.lines(self.screen, line_color, False, pts, traj_line_width)
+                if traj_point_radius > 0:
+                    for point in traj:
+                        pygame.draw.circle(
+                            self.screen,
+                            line_color,
+                            (int(point[0]), int(point[1])),
+                            traj_point_radius,
+                        )
 
         if self.show_human_target_marker and self.latest_human_target is not None:
             hx, hy = int(self.latest_human_target[0]), int(self.latest_human_target[1])

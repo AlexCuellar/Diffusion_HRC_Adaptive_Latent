@@ -49,7 +49,6 @@ class EpisodePhase(Enum):
     RECORDING = auto()
     REVIEW_SAVE_OR_DISCARD = auto()
 
-
 def _default_object_layout() -> list[tuple[float, float]]:
     return [
         (5 * WIDTH // 15, HEIGHT // 2),
@@ -57,7 +56,6 @@ def _default_object_layout() -> list[tuple[float, float]]:
         (9 * WIDTH // 15, HEIGHT // 2),
         (10 * WIDTH // 15, HEIGHT // 2),
     ]
-
 
 def append_episode_zarr(out_path: str, positions_xy: np.ndarray) -> None:
     """``positions_xy`` shape (T, 2) float32 — written as state and action (same convention as sine zarr)."""
@@ -84,7 +82,6 @@ def append_episode_zarr(out_path: str, positions_xy: np.ndarray) -> None:
     print("Number of episodes in buffer:", buffer.n_episodes)
     print(f"Appended episode length {xy.shape[0]} -> {out_path}")
 
-
 def _set_recording(env: FetchGame, role: str, on: bool) -> None:
     if role == "human":
         env.human_task_record = on
@@ -93,10 +90,8 @@ def _set_recording(env: FetchGame, role: str, on: bool) -> None:
         env.robot_task_record = on
         env.human_task_record = False
 
-
 def _path_list(env: FetchGame, role: str) -> list:
     return env.human_task_path if role == "human" else env.robot_task_path
-
 
 def _clear_paths(env: FetchGame) -> None:
     env.human_task_path.clear()
@@ -104,12 +99,10 @@ def _clear_paths(env: FetchGame) -> None:
     env.human_drag_tracking.clear()
     env.robot_drag_tracking.clear()
 
-
 def _reset_session(env: FetchGame, role: str) -> None:
     """New layout and idle until next agent click."""
     env.set_game()
     _set_recording(env, role, False)
-
 
 def run_teleop(role: str, out_path: str, dt: float) -> None:
     role = role.lower().strip()
@@ -164,6 +157,7 @@ def run_teleop(role: str, out_path: str, dt: float) -> None:
                         _clear_paths(env)
                         _reset_session(env, role)
                         phase = EpisodePhase.WAITING_AGENT_CLICK
+                    env.set_game()
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if phase != EpisodePhase.WAITING_AGENT_CLICK:
                     continue
@@ -211,11 +205,10 @@ def run_teleop(role: str, out_path: str, dt: float) -> None:
 
     pygame.quit()
 
-
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--role", type=str, required=True, choices=("human", "robot"))
-    p.add_argument("--out", type=str, required=True, help="Zarr directory (episodes appended when you save).")
+    p.add_argument("--out", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "human_01.zarr"), help="Zarr directory (episodes appended when you save).")
     p.add_argument("--dt", type=float, default=0.05, help="Simulation timestep (smaller = smoother recording).")
     args = p.parse_args()
     run_teleop(args.role, args.out, float(args.dt))
