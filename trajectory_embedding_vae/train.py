@@ -28,6 +28,8 @@ class VAETrainConfig:
     weight_decay: float = 1e-4
     seed: int = 0
     device: str = field(default_factory=lambda: "cuda" if torch.cuda.is_available() else "cpu")
+    state_key: str = "state"
+    pad_short: str = "last"
 
 
 def train_vae_encoder(cfg: VAETrainConfig) -> dict:
@@ -35,7 +37,12 @@ def train_vae_encoder(cfg: VAETrainConfig) -> dict:
     torch.manual_seed(cfg.seed)
 
     device = torch.device(cfg.device)
-    ds = FullTrajectoryDataset(cfg.dataset_path, horizon=cfg.horizon)
+    ds = FullTrajectoryDataset(
+        cfg.dataset_path,
+        horizon=cfg.horizon,
+        state_key=cfg.state_key,
+        pad_short=cfg.pad_short,
+    )
     trajs = ds.trajectories
     n = len(ds)
 

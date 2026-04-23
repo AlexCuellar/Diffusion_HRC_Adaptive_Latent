@@ -64,7 +64,12 @@ class FullTrajectoryDataset(torch.utils.data.Dataset):
     """
     One sample per episode: normalized state trajectory padded/truncated to ``horizon`` steps.
 
-    If episode is longer than ``horizon``, keeps the prefix; if shorter, repeats the last frame (same idea as diffusion padding).
+    If episode is longer than ``horizon``, keeps the prefix; if shorter, pads the suffix with
+    either the last frame (``pad_short="last"``, same idea as diffusion padding) or zeros
+    (``pad_short="zero"``).
+
+    Min/max normalization uses **valid** timesteps only (per-episode prefix), so variable-length
+    zarrs are not skewed by zero padding in the stacked ``(N, T_max, D)`` buffer.
     """
 
     def __init__(
@@ -72,17 +77,28 @@ class FullTrajectoryDataset(torch.utils.data.Dataset):
         dataset_path: str,
         horizon: int,
         state_key: str = "state",
+        pad_short: str = "last",
     ):
+        if pad_short not in ("last", "zero"):
+            raise ValueError("pad_short must be 'last' or 'zero'")
         raw, lengths, cluster_ids = load_episode_states(dataset_path, state_key=state_key)
         self.horizon = int(horizon)
         self.lengths = lengths
         self.cluster_ids = cluster_ids
 
-        flat = raw.reshape(-1, raw.shape[-1])
-        self.stats = get_data_stats(flat)
-
         n, t_max, d = raw.shape
         self.dim = d
+        parts: list[np.ndarray] = []
+        for i in range(n):
+            le = int(lengths[i])
+            if le > 0:
+                parts.append(raw[i, :le].reshape(-1, d))
+        if parts:
+            flat_valid = np.concatenate(parts, axis=0)
+        else:
+            flat_valid = np.zeros((1, d), dtype=np.float32)
+        self.stats = get_data_stats(flat_valid)
+
         raw_pad = np.zeros((n, self.horizon, d), dtype=np.float32)
         self.trajectories = np.zeros((n, self.horizon, d), dtype=np.float32)
         for i in range(n):
@@ -93,7 +109,10 @@ class FullTrajectoryDataset(torch.utils.data.Dataset):
             else:
                 raw_pad[i, :le] = rseg
                 if le > 0:
-                    raw_pad[i, le:] = rseg[-1]
+                    if pad_short == "last":
+                        raw_pad[i, le:] = rseg[-1]
+                    else:
+                        raw_pad[i, le:] = 0.0
                 else:
                     raw_pad[i].fill(0.0)
 
