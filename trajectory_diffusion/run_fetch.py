@@ -138,11 +138,11 @@ def plot_fetch_trajectories_on_env(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=str, default=str(_REPO_ROOT / "data" / "fetch_human_data" / "human_01_aug.zarr"), help="Fetch zarr (ReplayBuffer layout: state/action (T,2), meta/episode_ends)",)
+    parser.add_argument("--dataset", type=str, default=str(_REPO_ROOT / "data" / "fetch_human_data" / "human_02_aug.zarr"), help="Fetch zarr (ReplayBuffer layout: state/action (T,2), meta/episode_ends)",)
     parser.add_argument("--episode-embeddings", type=str, default=str(_REPO_ROOT / "checkpoints" / "trajectory_vae_fetch" / "embeddings.npy"), help="embeddings.npy (n_episodes, E), aligned with zarr episode order")
     parser.add_argument("--embedding-gmm", type=str, default=str(_REPO_ROOT / "checkpoints" / "GMM" / "gmm_fetch.joblib"), help="Joblib GMM for sampling (omit with --skip-sampling)")
     parser.add_argument("--checkpoint-dir", type=str, default=str(_REPO_ROOT / "checkpoints" / "trajectory_diffusion_fetch"), help="Directory for checkpoint.pt")
-    parser.add_argument("--pred-horizon", type=int, default=64)
+    parser.add_argument("--pred-horizon", type=int, default=32)
     parser.add_argument("--obs-horizon", type=int, default=2)
     parser.add_argument("--action-horizon", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=32)
@@ -152,12 +152,12 @@ def main() -> None:
     parser.add_argument("--skip-sampling", action="store_true")
     parser.add_argument("--load-checkpoint", type=str, default="")
     parser.add_argument("--plot-path", type=str, default=str(_REPO_ROOT / "results" / "plots" / "trajectory_diffusion_fetch" / "sampled_trajectories.png"), help="Path to save the plot")
-    parser.add_argument("--num-samples", type=int, default=5)
+    parser.add_argument("--num-samples", type=int, default=64)
     parser.add_argument("--objects", type=str, default="", help="Override object centers for the render backdrop; 'x,y;x,y' with semicolons between pairs (default: teleop layout).")
     parser.add_argument("--max-trajectories-on-plot", type=int, default=80, help="Cap overlaid paths so the board stays readable.")
     parser.add_argument("--traj-line-width", type=int, default=2, help="Polyline width passed to FetchGame.render")
     parser.add_argument("--personalize-demo", action="store_true", help="Run optional GMM posterior personalization + embedding-space plot (experimental)")
-    parser.add_argument("--personalize-iters", type=int, default=50, help="With --personalize-demo, number of update_posterior calls")
+    parser.add_argument("--personalize-iters", type=int, default=10, help="With --personalize-demo, number of update_posterior calls")
     args = parser.parse_args()
 
     device = torch.device(args.device)
@@ -227,7 +227,7 @@ def main() -> None:
         dataset,
         num_samples=args.num_samples,
         embedding_gmm=td._embedding_gmm,
-        obs_cond=torch.tensor([[.5, .5]], dtype=torch.float32),
+        obs_cond=torch.tensor([[0, 1, 0]], dtype=torch.float32),
     )
     print("real_scale shape:", real_scale.shape)
     obj_layout = _parse_object_centers(args.objects) if args.objects.strip() else None

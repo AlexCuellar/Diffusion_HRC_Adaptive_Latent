@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """
-Teleoperate the fetch pygame env as **human** or **robot** (mouse goal), and save 2D trajectories
+Teleoperate the fetch pygame env as **human** or **robot** (mouse goal), and save trajectories
 to zarr compatible with ``diffusion.replay_buffer.ReplayBuffer`` / ``PushTStateDataset``.
 
-Each saved episode stores ``state`` and ``action`` as ``(T, 2)`` float32 (pixel x, y of the
-teleoperated agent). No cluster channel (add later if needed).
+Each saved episode stores:
+
+- ``state`` — ``(T, 3)`` float32: ``x``, ``y`` (pixels) and **simulation time** in seconds
+  from the episode start (``(t_index) * dt``).
+- ``action`` — ``(T, 2)`` float32: the teleoperated goal (same as ``x, y`` only; time is *not* in
+  the action, so the diffusion model still predicts 2D controls).
+
+No cluster channel (add later if needed).
 
 Workflow
 --------
@@ -57,14 +63,16 @@ def _default_object_layout() -> list[tuple[float, float]]:
         (10 * WIDTH // 15, HEIGHT // 2),
     ]
 
-def append_episode_zarr(out_path: str, positions_xy: np.ndarray) -> None:
-    """``positions_xy`` shape (T, 2) float32 — written as state and action (same convention as sine zarr)."""
+def append_episode_zarr(out_path: str, positions_xy: np.ndarray, dt: float) -> None:
+    """``positions_xy`` shape (T, 2) float32 — x,y in pixels. State adds a time column (seconds)."""
     xy = np.asarray(positions_xy, dtype=np.float32)
     if xy.ndim != 2 or xy.shape[1] != 2:
         raise ValueError(f"Expected (T, 2) trajectory, got {xy.shape}")
     if xy.shape[0] == 0:
         raise ValueError("Empty trajectory; nothing to save.")
-    state = xy.copy()
+    t_steps = int(xy.shape[0])
+    time_s = (np.arange(t_steps, dtype=np.float32) * np.float32(dt)).reshape(-1, 1)
+    state = np.concatenate([xy, time_s], axis=1)
     action = xy.copy()
     out_path = os.path.expanduser(out_path)
     parent = os.path.dirname(out_path)
@@ -80,7 +88,7 @@ def append_episode_zarr(out_path: str, positions_xy: np.ndarray) -> None:
 
     buffer.add_episode({"state": state, "action": action})
     print("Number of episodes in buffer:", buffer.n_episodes)
-    print(f"Appended episode length {xy.shape[0]} -> {out_path}")
+    print(f"Appended episode length {t_steps} (state (T,3), action (T,2)) -> {out_path}")
 
 def _set_recording(env: FetchGame, role: str, on: bool) -> None:
     if role == "human":
@@ -148,7 +156,7 @@ def run_teleop(role: str, out_path: str, dt: float) -> None:
                             print("Trajectory too short; nothing saved.")
                         else:
                             xy = np.asarray(path_list, dtype=np.float32)
-                            append_episode_zarr(out_path, xy)
+                            append_episode_zarr(out_path, xy, float(env.dt))
                         _clear_paths(env)
                         _reset_session(env, role)
                         phase = EpisodePhase.WAITING_AGENT_CLICK
@@ -208,8 +216,8 @@ def run_teleop(role: str, out_path: str, dt: float) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--role", type=str, required=True, choices=("human", "robot"))
-    p.add_argument("--out", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "human_01.zarr"), help="Zarr directory (episodes appended when you save).")
-    p.add_argument("--dt", type=float, default=0.05, help="Simulation timestep (smaller = smoother recording).")
+    p.add_argument("--out", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "human_02.zarr"), help="Zarr directory (episodes appended when you save).")
+    p.add_argument("--dt", type=float, default=0.1, help="Simulation timestep (smaller = smoother recording).")
     args = p.parse_args()
     run_teleop(args.role, args.out, float(args.dt))
 

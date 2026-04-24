@@ -34,7 +34,7 @@ from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--dataset", type=str, default=_ROOT / "data" / "fetch_human_data" /"human_01_aug.zarr", help="Zarr dataset path.")
+    p.add_argument("--dataset", type=str, default=_ROOT / "data" / "fetch_human_data" /"human_02_aug.zarr", help="Zarr dataset path.")
     p.add_argument("--episode-embeddings", type=str, default=_ROOT / "checkpoints" / "trajectory_vae_fetch" / "embeddings.npy", help="embeddings.npy (n_episodes, E).")
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)

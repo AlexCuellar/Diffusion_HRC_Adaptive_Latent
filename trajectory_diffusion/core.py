@@ -226,7 +226,8 @@ class TrajectoryDiffusion:
         else:
             obs_cond = obs_cond.to(self.device)
             obs_cond = torch.tile(obs_cond, (num_samples, obs_horizon))
-
+        # print("obs_cond before cat")
+        # print(obs_cond)
         embed_dim = int(dataset.embedding_dim)
         if "embedding" not in dataset.stats:
             raise KeyError("Dataset stats missing 'embedding'.")
@@ -253,7 +254,8 @@ class TrajectoryDiffusion:
 
         nc = torch.from_numpy(emb_np).to(device=self.device, dtype=obs_cond.dtype)
         obs_cond = torch.cat([obs_cond, nc], dim=-1)
-
+        # print("obs_cond after cat:")
+        # print(obs_cond)
         action_dim = dataset.stats["action"]["min"].shape[0]
         sample = torch.randn(num_samples, pred_horizon, action_dim, device=self.device)
 

@@ -46,9 +46,9 @@ def trajectories_from_zarr(
     step = max(1, int(step))
     for ep in episodes:
         arr = np.asarray(ep[trajectory_key], dtype=np.float64)
-        if arr.ndim != 2 or arr.shape[1] != 2:
-            raise ValueError(f"{trajectory_key} must be (T, 2), got {arr.shape}")
-        sl = arr[::step]
+        if arr.ndim != 2 or arr.shape[1] < 2:
+            raise ValueError(f"{trajectory_key} must be (T, D) with D>=2 (x,y[,...]), got {arr.shape}")
+        sl = arr[::step, :2]
         out.append([(float(x), float(y)) for x, y in sl])
     return out
 

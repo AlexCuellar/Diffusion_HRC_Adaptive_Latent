@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Train a trajectory VAE on fetch zarr trajectories (``state`` / ``action`` are ``(T, 2)`` pixel paths).
+Train a trajectory VAE on fetch zarr: ``state`` is ``(T, 3)`` (x, y, time) and ``action`` is ``(T, 2)`` (x, y) from teleop; encoding uses ``--state-key`` (default full observation).
 
 Uses :class:`trajectory_embedding.dataset.FullTrajectoryDataset` with ``horizon``: shorter episodes
 are **padded at the end** (``--pad-short zero`` or ``last``; default **zero** for this script).
@@ -69,7 +69,7 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=250)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--beta", type=float, default=1.0, help="KL weight in ELBO.")
-    parser.add_argument("--state-key", type=str, default="state", help="Zarr data key for trajectory (T, D); fetch teleop uses state shape (T, 2).")
+    parser.add_argument("--state-key", type=str, default="state", help="Zarr key for VAE trajectories (default state: (T,3) x,y,time).")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="")
     parser.add_argument("--plot", action="store_true", help="Save PCA-2 scatter of latent means (requires matplotlib).")

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Augment fetch-game trajectory zarrs (``ReplayBuffer`` layout: ``data/state``, ``data/action``,
-``meta/episode_ends``) by adding low-amplitude, low-frequency sinusoids in pixel space.
+``meta/episode_ends``) by adding low-amplitude, low-frequency sinusoids to **x,y** only.
+If ``state`` is ``(T,3)`` (x, y, time from teleop), the time column is left unchanged; ``action`` stays ``(T,2)``.
 
 Augmentation strength is **reduced** near draggable objects and deletion zones (smooth falloff from
 distance to expanded hazard geometry). Proximity uses the **original** trajectory before the sine
@@ -173,23 +174,30 @@ def augment_episode(
     clip_bounds: tuple[float, float, float, float] | None,
 ) -> dict[str, np.ndarray]:
     base = np.asarray(episode["state"], dtype=np.float64)
-    if base.ndim != 2 or base.shape[1] != 2:
-        raise ValueError(f"state must be (T, 2), got {base.shape}")
-    t = base.shape[0]
+    if base.ndim != 2 or base.shape[1] < 2:
+        raise ValueError(f"state must be (T, D) with D>=2, got {base.shape}")
+    pos = base[:, :2]
+    rest = base[:, 2:] if base.shape[1] > 2 else None
+    t = pos.shape[0]
     ox, oy = build_sine_offset(t, rng, amp_scale, freq_lo, freq_hi)
-    dist = hazard_distance_per_step(base.astype(np.float64), object_centers, object_hazard_radius, deletion_rects)
+    dist = hazard_distance_per_step(
+        pos.astype(np.float64), object_centers, object_hazard_radius, deletion_rects
+    )
     w = augmentation_weight(dist, atten_zero, atten_full)
     dx = w * ox
     dy = w * oy
-    new_xy = base + np.stack([dx, dy], axis=1)
+    new_xy = pos + np.stack([dx, dy], axis=1)
     if clip_bounds is not None:
         xmin, ymin, xmax, ymax = clip_bounds
         new_xy[:, 0] = np.clip(new_xy[:, 0], xmin, xmax)
         new_xy[:, 1] = np.clip(new_xy[:, 1], ymin, ymax)
     new_xy = new_xy.astype(np.float32)
     out = {k: v.copy() for k, v in episode.items()}
-    out["state"] = new_xy
-    out["action"] = new_xy.copy()
+    if rest is not None:
+        out["state"] = np.concatenate([new_xy, rest.astype(np.float32)], axis=1)
+    else:
+        out["state"] = new_xy
+    out["action"] = new_xy
     return out
 
 def main() -> None:
