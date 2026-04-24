@@ -211,9 +211,9 @@ def main() -> None:
     p.add_argument("--object-hazard-radius", type=float, default=None, help="Treat each object as a disk of this radius (px) for proximity (default: 20*SIZE_MULTIPLY + margin).")
     p.add_argument("--atten-zero-dist", type=float, default=0.0, help="Augmentation weight 0 when hazard distance <= this (after object/deletion geometry).")
     p.add_argument("--atten-full-dist", type=float, default=90.0, help="Augmentation weight 1 when hazard distance >= this (linear ramp in between).")
-    p.add_argument("--amp-scale", type=float, default=12.0, help="Max sine amplitude scale (pixels).")
+    p.add_argument("--amp-scale", type=float, default=60.0, help="Max sine amplitude scale (pixels).")
     p.add_argument("--freq-lo", type=float, default=0.35, help="Min cycles per trajectory.")
-    p.add_argument("--freq-hi", type=float, default=1.75, help="Max cycles per trajectory.")
+    p.add_argument("--freq-hi", type=float, default=0.40, help="Max cycles per trajectory.")
     p.add_argument("--no-clip", action="store_true", help="Do not clip augmented coordinates to the board.")
     args = p.parse_args()
 

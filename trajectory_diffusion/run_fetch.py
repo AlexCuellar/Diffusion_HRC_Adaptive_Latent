@@ -157,7 +157,7 @@ def main() -> None:
     parser.add_argument("--max-trajectories-on-plot", type=int, default=80, help="Cap overlaid paths so the board stays readable.")
     parser.add_argument("--traj-line-width", type=int, default=2, help="Polyline width passed to FetchGame.render")
     parser.add_argument("--personalize-demo", action="store_true", help="Run optional GMM posterior personalization + embedding-space plot (experimental)")
-    parser.add_argument("--personalize-iters", type=int, default=10, help="With --personalize-demo, number of update_posterior calls")
+    parser.add_argument("--personalize-iters", type=int, default=50, help="With --personalize-demo, number of update_posterior calls")
     args = parser.parse_args()
 
     device = torch.device(args.device)
@@ -207,18 +207,20 @@ def main() -> None:
     out_path = f"{stem}_gmm{suf}"
     if args.personalize_demo:
         print("Running optional GMM personalization demo")
+        td._embedding_gmm.random_state = 3
         sampled_embedding = td._embedding_gmm.sample_behavior(1)
+        print(f"sampled_embedding: {sampled_embedding}")
         for _ in range(max(1, args.personalize_iters)):
             td._embedding_gmm.update_posterior(sampled_embedding)
         gmm_for_sample = td._embedding_gmm
         # TODO: bug in plotting PCA when latent dim is >2
-        gmm_plot = _REPO_ROOT / "results" / "plots" / "GMM" / "personalized_gmm_fetch.png"
-        gmm_plot.parent.mkdir(parents=True, exist_ok=True)
-        td._embedding_gmm.plot_embedding_space(sampled_embedding, gmm_plot)
-        print(f"gmm pi: {td._embedding_gmm.pi}")
-        print(f"gmm mu: {td._embedding_gmm.mu}")
-        print(f"gmm sigma: {td._embedding_gmm.sigma}")
-        print(f"Wrote plot -> {gmm_plot}")
+        # gmm_plot = _REPO_ROOT / "results" / "plots" / "GMM" / "personalized_gmm_fetch.png"
+        # gmm_plot.parent.mkdir(parents=True, exist_ok=True)
+        # td._embedding_gmm.plot_embedding_space(sampled_embedding, gmm_plot)
+        # print(f"gmm pi: {td._embedding_gmm.pi}")
+        # print(f"gmm mu: {td._embedding_gmm.mu}")
+        # print(f"gmm sigma: {td._embedding_gmm.sigma}")
+        # print(f"Wrote plot -> {gmm_plot}")
         out_path = f"{stem}_personalized{suf}"
 
 
