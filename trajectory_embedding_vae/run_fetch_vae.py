@@ -64,7 +64,7 @@ def main() -> None:
     parser.add_argument("--checkpoint-dir", type=str, default=str(_REPO_ROOT / "checkpoints" / "trajectory_vae_fetch"), help="Directory for encoder.pt, embeddings.npy, train_meta.json.")
     parser.add_argument("--horizon", type=int, default=512, help="Fixed length: truncate longer episodes; pad shorter ones (see --pad-short).")
     parser.add_argument("--pad-short", type=str, choices=("zero", "last"), default="zero", help="How to pad episodes shorter than --horizon after the last valid step.")
-    parser.add_argument("--latent-dim", type=int, default=8, help="Latent size E; match downstream --embed-dim when swapping encoders.")
+    parser.add_argument("--latent-dim", type=int, default=2, help="Latent size E; match downstream --embed-dim when swapping encoders.")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--epochs", type=int, default=250)
     parser.add_argument("--lr", type=float, default=3e-4)

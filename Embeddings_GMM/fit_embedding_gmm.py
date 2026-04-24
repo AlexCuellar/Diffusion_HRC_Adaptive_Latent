@@ -34,8 +34,8 @@ from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--dataset", type=str, default=_ROOT / "data" / "sine_neg_sine_100.zarr", help="Zarr dataset path.")
-    p.add_argument("--episode-embeddings", type=str, default=_ROOT / "checkpoints" / "trajectory_vae_sine" / "embeddings.npy", help="embeddings.npy (n_episodes, E).")
+    p.add_argument("--dataset", type=str, default=_ROOT / "data" / "fetch_human_data" /"human_01_aug.zarr", help="Zarr dataset path.")
+    p.add_argument("--episode-embeddings", type=str, default=_ROOT / "checkpoints" / "trajectory_vae_fetch" / "embeddings.npy", help="embeddings.npy (n_episodes, E).")
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)
     p.add_argument("--action-horizon", type=int, default=1)
@@ -43,8 +43,8 @@ def main() -> None:
     p.add_argument("--weight-concentration-prior", type=float, default=1e-3)
     p.add_argument("--max-iter", type=int, default=300)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--out", type=str, default=_ROOT / "checkpoints" / "GMM" / "gmm.joblib", help="Output joblib path for the fitted GMM.")
-    p.add_argument("--plot", type=str, default=_ROOT / "results" / "plots" / "GMM" / "gmm_plot.png", help="Optional PNG path for PCA/2D visualization.")
+    p.add_argument("--out", type=str, default=_ROOT / "checkpoints" / "GMM" / "gmm_fetch.joblib", help="Output joblib path for the fitted GMM.")
+    p.add_argument("--plot", type=str, default=_ROOT / "results" / "plots" / "GMM" / "gmm_plot_fetch.png", help="Optional PNG path for PCA/2D visualization.")
     args = p.parse_args()
 
     ds = PushTStateDataset(
