@@ -17,12 +17,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
+_REPO_ROOT = Path(__file__).resolve().parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from diffusion.dataset import PushTStateDataset
-from trajectory_diffusion.core import TrajectoryDiffusion
+from diffusion.trajectory_diffusion import TrajectoryDiffusion
 
 try:
     from envs.fetch_env import HEIGHT, WIDTH, FetchGame

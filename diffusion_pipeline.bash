@@ -18,7 +18,7 @@ python3 Embeddings_GMM/fit_embedding_gmm.py\
         --out checkpoints/GMM/gmm_fetch.joblib \
         --plot checkpoints/GMM/gmm_fetch_pca.png
 
-python3 trajectory_diffusion/run_fetch.py \
+python3 trajectory_diffusion/diffusion_fetch.py \
         --dataset data/fetch_human_data/human_02_aug.zarr \
         --episode-embeddings checkpoints/trajectory_vae_fetch/embeddings.npy \
         --embedding-gmm checkpoints/GMM/gmm_fetch.joblib \

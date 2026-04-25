@@ -30,7 +30,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from trajectory_embedding.dataset import load_episode_states
+from trajectory_embedding_vae.dataset import load_episode_states
 from trajectory_embedding_vae.train import VAETrainConfig, train_vae_encoder
 
 

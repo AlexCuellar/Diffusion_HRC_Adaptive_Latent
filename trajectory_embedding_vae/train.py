@@ -11,7 +11,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from trajectory_embedding.dataset import FullTrajectoryDataset
+from trajectory_embedding_vae.dataset import FullTrajectoryDataset
 from .model import TrajectoryVAE
 
 

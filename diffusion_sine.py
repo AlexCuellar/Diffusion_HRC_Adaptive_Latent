@@ -23,12 +23,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
+_REPO_ROOT = Path(__file__).resolve().parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from diffusion.dataset import PushTStateDataset
-from trajectory_diffusion.core import TrajectoryDiffusion
+from diffusion.trajectory_diffusion import TrajectoryDiffusion
 
 
 def plot_sine_trajectory_batch(
@@ -151,6 +151,7 @@ def main() -> None:
         dataset,
         num_samples=args.num_samples,
         embedding_gmm=gmm_for_sample,
+        obs_cond=torch.tensor([[0]], dtype=torch.float32),
     )
     print("real_scale shape:", real_scale.shape)
 
