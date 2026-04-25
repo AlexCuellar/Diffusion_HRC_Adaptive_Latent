@@ -56,6 +56,7 @@ class AdaptiveBehaviorGMM:
             raise ValueError("population_data is required; use AdaptiveBehaviorGMM.load() to restore from disk.")
 
         X = np.asarray(population_data, dtype=np.float64)
+        self.X = X
         if X.ndim != 2:
             raise ValueError(f"population_data must be (N, D), got shape {X.shape}")
         if X.shape[0] < 2:
@@ -77,7 +78,8 @@ class AdaptiveBehaviorGMM:
         for k in range(self.n_components):
             outer_mean = np.outer(self.model.means_[k], self.model.means_[k])
             self.s2[k] = (self.model.covariances_[k] + outer_mean) * self.model.weights_[k]
-
+        self.pca = PCA(n_components=self.D, random_state=self.random_state)
+        self.pca.fit(X)
         self._update_parameters()
 
     def _update_parameters(self) -> None:
@@ -145,6 +147,7 @@ class AdaptiveBehaviorGMM:
             "s0": np.asarray(self.s0),
             "s1": np.asarray(self.s1),
             "s2": np.asarray(self.s2),
+            "X": self.X,
         }
         joblib.dump(payload, path)
 
@@ -163,6 +166,9 @@ class AdaptiveBehaviorGMM:
         inst.s0 = np.asarray(data["s0"], dtype=np.float64)
         inst.s1 = np.asarray(data["s1"], dtype=np.float64)
         inst.s2 = np.asarray(data["s2"], dtype=np.float64)
+        inst.X = data["X"]
+        inst.pca = PCA(n_components=inst.D, random_state=inst.random_state)
+        inst.pca.fit(inst.X)
         inst._update_parameters()
         return inst
 
@@ -193,26 +199,22 @@ class AdaptiveBehaviorGMM:
         w = self.pi
 
         if d >= 2:
-            pca: Optional[PCA] = None
             Z = X
-            if d > 2:
-                pca = PCA(n_components=2, random_state=0)
-                Z = pca.fit_transform(X)
             K = means.shape[0]
             fig, ax = plt.subplots(figsize=(7, 6))
             ax.scatter(Z[:, 0], Z[:, 1], s=14, c="#2c3e50", alpha=alpha_points, label="data", zorder=1)
             for k in range(K):
                 if w[k] < 5e-8:
                     continue
-                if d > 2 and pca is not None:
-                    m = pca.transform(means[k : k + 1])
-                    comp = pca.components_
+                if d > 2 and self.pca is not None:
+                    m = self.pca.transform(means[k : k + 1])
+                    comp = self.pca.components_
                     mc = comp @ covs[k] @ comp.T
                 else:
                     m = means[k : k + 1, :2]
                     mc = covs[k, :2, :2]
                 cov = np.asarray(mc, dtype=np.float64)
-                mean = np.asarray(m[0], dtype=np.float64).reshape(2)
+                mean = np.asarray(m[0], dtype=np.float64)
                 vals, vecs = np.linalg.eigh(cov)
                 vals = np.maximum(vals, 1e-12)
                 order = vals.argsort()[::-1]

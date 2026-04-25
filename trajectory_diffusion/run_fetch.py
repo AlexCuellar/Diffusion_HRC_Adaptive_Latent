@@ -212,15 +212,10 @@ def main() -> None:
         print(f"sampled_embedding: {sampled_embedding}")
         for _ in range(max(1, args.personalize_iters)):
             td._embedding_gmm.update_posterior(sampled_embedding)
-        gmm_for_sample = td._embedding_gmm
-        # TODO: bug in plotting PCA when latent dim is >2
-        # gmm_plot = _REPO_ROOT / "results" / "plots" / "GMM" / "personalized_gmm_fetch.png"
-        # gmm_plot.parent.mkdir(parents=True, exist_ok=True)
-        # td._embedding_gmm.plot_embedding_space(sampled_embedding, gmm_plot)
-        # print(f"gmm pi: {td._embedding_gmm.pi}")
-        # print(f"gmm mu: {td._embedding_gmm.mu}")
-        # print(f"gmm sigma: {td._embedding_gmm.sigma}")
-        # print(f"Wrote plot -> {gmm_plot}")
+        gmm_plot = _REPO_ROOT / "results" / "plots" / "GMM" / "personalized_gmm_fetch.png"
+        gmm_plot.parent.mkdir(parents=True, exist_ok=True)
+        td._embedding_gmm.plot_embedding_space(sampled_embedding, gmm_plot)
+        print(f"gmm pi: {td._embedding_gmm.pi}")
         out_path = f"{stem}_personalized{suf}"
 
 
