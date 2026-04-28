@@ -4,7 +4,7 @@ as a zarr dataset compatible with diffusion/replay_buffer.py and diffusion/datas
 
 Each episode stores a separate `cluster` series (shape (T, 2), float32) as one-hot:
 ``[1, 0]`` = sine (cluster 0), ``[0, 1]`` = neg_sine (cluster 1).
-This is not part of `state` / observations; it is only used as a conditioning tag for diffusion.
+This is not part of `state` / observations; it is only used as a conditioning tag for diffusion_human_prediction.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ _ROOT = Path(__file__).resolve().parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from diffusion.replay_buffer import ReplayBuffer
+from diffusion_human_prediction.replay_buffer import ReplayBuffer
 
 
 def one_cycle_angles(num_steps: int) -> np.ndarray:

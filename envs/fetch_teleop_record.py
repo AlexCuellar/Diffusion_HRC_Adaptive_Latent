@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Teleoperate the fetch pygame env as **human** or **robot** (mouse goal), and save trajectories
-to zarr compatible with ``diffusion.replay_buffer.ReplayBuffer`` / ``PushTStateDataset``.
+to zarr compatible with ``diffusion_human_prediction.replay_buffer.ReplayBuffer`` / ``PushTStateDataset``.
 
 Each saved episode stores:
 
@@ -42,7 +42,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from diffusion.replay_buffer import ReplayBuffer
+from diffusion_human_prediction.replay_buffer import ReplayBuffer
 
 try:
     from envs.fetch_env import WIDTH, HEIGHT, FetchGame

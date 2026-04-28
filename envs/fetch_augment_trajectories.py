@@ -37,7 +37,7 @@ _ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from diffusion.replay_buffer import ReplayBuffer
+from diffusion_human_prediction.replay_buffer import ReplayBuffer
 
 try:
     from envs.fetch_env import HEIGHT, SIZE_MULTIPLY, WIDTH

@@ -4,7 +4,7 @@ Train a trajectory VAE on the sine / neg_sine zarr and write ``embeddings.npy`` 
 
 Artifacts match ``trajectory_embedding`` (``embeddings.npy`` shape ``(n_episodes, latent_dim)``,
 ``train_meta.json``, ``encoder.pt``) so you can swap paths in ``--episode-embeddings`` /
-``Embeddings_GMM/fit_embedding_gmm.py`` / diffusion without code changes.
+``embeddings_gmm/fit_embedding_gmm.py`` / diffusion without code changes.
 
 Run from repo root::
 

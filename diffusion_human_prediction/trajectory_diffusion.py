@@ -16,9 +16,9 @@ import torch
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from torch.utils.data import DataLoader
 
-from diffusion.dataset import PushTStateDataset, normalize_data, unnormalize_data
-from diffusion.network import ConditionalUnet1D
-from diffusion.train import train
+from diffusion_human_prediction.dataset import PushTStateDataset, normalize_data, unnormalize_data
+from diffusion_human_prediction.network import ConditionalUnet1D
+from diffusion_human_prediction.train import train
 
 
 def save_norm_stats(stats: dict, path: str | Path) -> None:
@@ -183,8 +183,8 @@ class TrajectoryDiffusion:
         self._config = cfg
 
     def load_embedding_gmm(self, path: str | Path) -> None:
-        """Load a fitted :class:`Embeddings_GMM.GMM.AdaptiveBehaviorGMM` (joblib)."""
-        from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
+        """Load a fitted :class:`embeddings_gmm.GMM.AdaptiveBehaviorGMM` (joblib)."""
+        from embeddings_gmm.GMM import AdaptiveBehaviorGMM
 
         self._embedding_gmm = AdaptiveBehaviorGMM.load(path)
 

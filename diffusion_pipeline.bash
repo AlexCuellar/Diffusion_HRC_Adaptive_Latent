@@ -12,7 +12,7 @@ python3 run_trajectory_embedding_vae_fetch.py \
         --latent-dim 8 \
         --plot
     
-python3 Embeddings_GMM/fit_embedding_gmm.py\
+python3 embeddings_gmm/fit_embedding_gmm.py\
         --dataset data/fetch_human_data/human_02_aug.zarr \
         --episode-embeddings checkpoints/trajectory_vae_fetch/embeddings.npy \
         --out checkpoints/GMM/gmm_fetch.joblib \

@@ -9,7 +9,7 @@ import numpy as np
 import torch
 import zarr
 
-from diffusion.dataset import get_data_stats, normalize_data
+from diffusion_human_prediction.dataset import get_data_stats, normalize_data
 
 
 def load_episode_states(

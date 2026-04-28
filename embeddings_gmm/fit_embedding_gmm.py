@@ -7,7 +7,7 @@ outputs (same ``(n_episodes, E)`` ``.npy`` layout).
 
 Example::
 
-    python Embeddings_GMM/fit_embedding_gmm.py \\
+    python embeddings_gmm/fit_embedding_gmm.py \\
         --dataset data/sine_neg_sine_100.zarr \\
         --episode-embeddings checkpoints/trajectory_embedding_sine/embeddings.npy \\
         --out checkpoints/embedding_gmm.joblib \\
@@ -27,9 +27,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from diffusion.dataset import PushTStateDataset
+from diffusion_human_prediction.dataset import PushTStateDataset
 
-from Embeddings_GMM.GMM import AdaptiveBehaviorGMM
+from embeddings_gmm.GMM import AdaptiveBehaviorGMM
 
 
 def main() -> None:

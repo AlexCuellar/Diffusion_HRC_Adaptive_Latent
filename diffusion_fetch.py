@@ -21,8 +21,8 @@ _REPO_ROOT = Path(__file__).resolve().parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from diffusion.dataset import PushTStateDataset
-from diffusion.trajectory_diffusion import TrajectoryDiffusion
+from diffusion_human_prediction.dataset import PushTStateDataset
+from diffusion_human_prediction.trajectory_diffusion import TrajectoryDiffusion
 
 try:
     from envs.fetch_env import HEIGHT, WIDTH, FetchGame

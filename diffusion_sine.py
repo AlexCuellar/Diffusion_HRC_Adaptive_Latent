@@ -5,7 +5,7 @@ Sine trajectory diffusion CLI (embedding + GMM conditioning).
 Expected workflow:
 1. ``generate_sine_dataset.py`` → zarr (optional ``cluster`` for analysis).
 2. Trajectory encoder / VAE → ``embeddings.npy``.
-3. ``Embeddings_GMM/fit_embedding_gmm.py`` → joblib GMM.
+3. ``embeddings_gmm/fit_embedding_gmm.py`` → joblib GMM.
 4. This script: train or load diffusion; optional GMM-conditioned sampling + 1D plots.
 """
 
@@ -27,8 +27,8 @@ _REPO_ROOT = Path(__file__).resolve().parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from diffusion.dataset import PushTStateDataset
-from diffusion.trajectory_diffusion import TrajectoryDiffusion
+from diffusion_human_prediction.dataset import PushTStateDataset
+from diffusion_human_prediction.trajectory_diffusion import TrajectoryDiffusion
 
 
 def plot_sine_trajectory_batch(
