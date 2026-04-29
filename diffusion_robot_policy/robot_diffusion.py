@@ -1,0 +1,253 @@
+"""Robot-policy diffusion wrapper for fetch trajectories."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
+from torch.utils.data import DataLoader
+
+from diffusion_robot_policy.dataset import (
+    PushTStateDataset,
+    make_mixed_horizon_indices,
+    normalize_data,
+    unnormalize_data,
+)
+from diffusion_robot_policy.network import ConditionalUnet1D
+from diffusion_robot_policy.train import train
+
+
+def _save_stats(stats: dict[str, dict[str, np.ndarray]], path: str | Path) -> None:
+    payload: dict[str, dict[str, list[float]]] = {}
+    for key, value in stats.items():
+        payload[key] = {k: np.asarray(v).tolist() for k, v in value.items()}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+def _load_stats(path: str | Path) -> dict[str, dict[str, np.ndarray]]:
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    return {k: {kk: np.asarray(vv, dtype=np.float32) for kk, vv in v.items()} for k, v in raw.items()}
+
+class RobotDiffusionPolicy:
+    """
+    DDPM robot policy for fetch trajectories.
+
+    Uses mixed-horizon action indices by default:
+    dense_prefix=16, total_horizon=64, sparse_stride=4.
+    """
+
+    def __init__(
+        self,
+        device: str | torch.device | None = None,
+        *,
+        diffusion_step_embed_dim: int = 128,
+        down_dims: tuple[int, ...] | list[int] = (128, 256, 512),
+        kernel_size: int = 5,
+        num_train_timesteps: int = 100,
+        beta_schedule: str = "squaredcos_cap_v2",
+        clip_sample: bool = True,
+        prediction_type: str = "epsilon",
+        dense_prefix: int = 16,
+        total_horizon: int = 64,
+        sparse_stride: int = 4,
+    ) -> None:
+        if device is None:
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        elif isinstance(device, str):
+            device = torch.device(device)
+        self.device = device
+
+        self.diffusion_step_embed_dim = int(diffusion_step_embed_dim)
+        self.down_dims = list(down_dims)
+        self.kernel_size = int(kernel_size)
+        self.num_train_timesteps = int(num_train_timesteps)
+        self.beta_schedule = beta_schedule
+        self.clip_sample = bool(clip_sample)
+        self.prediction_type = prediction_type
+
+        self.dense_prefix = int(dense_prefix)
+        self.total_horizon = int(total_horizon)
+        self.sparse_stride = int(sparse_stride)
+        self.action_sample_indices = make_mixed_horizon_indices(
+            dense_prefix=self.dense_prefix,
+            total_horizon=self.total_horizon,
+            sparse_stride=self.sparse_stride,
+        )
+        self.pred_horizon = int(self.action_sample_indices.size)
+
+        self.noise_pred_net: ConditionalUnet1D | None = None
+        self.noise_scheduler: DDPMScheduler | None = None
+        self.stats: dict[str, dict[str, np.ndarray]] | None = None
+        self.config: dict[str, Any] | None = None
+        self.obs_horizon: int | None = None
+        self.action_horizon: int | None = None
+        self.obs_dim: int | None = None
+        self.action_dim: int | None = None
+
+    def _build_model(self, action_dim: int, global_cond_dim: int) -> None:
+        self.noise_pred_net = ConditionalUnet1D(
+            input_dim=action_dim,
+            global_cond_dim=global_cond_dim,
+            diffusion_step_embed_dim=self.diffusion_step_embed_dim,
+            down_dims=self.down_dims,
+            kernel_size=self.kernel_size,
+        ).to(self.device)
+        self.noise_scheduler = DDPMScheduler(
+            num_train_timesteps=self.num_train_timesteps,
+            beta_schedule=self.beta_schedule,
+            clip_sample=self.clip_sample,
+            prediction_type=self.prediction_type,
+        )
+
+    def build_dataset(self, dataset_path: str, *, obs_horizon: int, action_horizon: int) -> PushTStateDataset:
+        return PushTStateDataset(
+            dataset_path=os.path.expanduser(dataset_path),
+            pred_horizon=self.pred_horizon,
+            obs_horizon=int(obs_horizon),
+            action_horizon=int(action_horizon),
+            raw_pred_horizon=self.total_horizon,
+            action_sample_indices=self.action_sample_indices,
+        )
+
+    def train_policy(
+        self,
+        dataset: PushTStateDataset,
+        *,
+        epochs: int = 100,
+        batch_size: int = 64,
+        num_workers: int = 0,
+    ) -> dict[str, Any]:
+        action_dim = int(dataset.stats["action"]["min"].shape[0])
+        obs_dim = int(dataset.stats["obs"]["min"].shape[0])
+        global_cond_dim = int(dataset.obs_horizon) * obs_dim
+        self._build_model(action_dim, global_cond_dim)
+        assert self.noise_pred_net is not None
+        assert self.noise_scheduler is not None
+
+        dataloader = DataLoader(
+            dataset,
+            batch_size=int(batch_size),
+            shuffle=True,
+            num_workers=int(num_workers),
+            pin_memory=self.device.type == "cuda",
+        )
+        ema, _ = train(
+            self.noise_pred_net,
+            dataloader,
+            self.noise_scheduler,
+            self.device,
+            obs_horizon=int(dataset.obs_horizon),
+            num_epochs=int(epochs),
+        )
+        ema.copy_to(self.noise_pred_net.parameters())
+
+        self.stats = dataset.stats
+        self.obs_horizon = int(dataset.obs_horizon)
+        self.action_horizon = int(dataset.action_horizon)
+        self.obs_dim = obs_dim
+        self.action_dim = action_dim
+        self.config = {
+            "obs_horizon": self.obs_horizon,
+            "action_horizon": self.action_horizon,
+            "pred_horizon": int(dataset.pred_horizon),
+            "raw_pred_horizon": int(dataset.raw_pred_horizon),
+            "action_dim": self.action_dim,
+            "obs_dim": self.obs_dim,
+            "dense_prefix": self.dense_prefix,
+            "total_horizon": self.total_horizon,
+            "sparse_stride": self.sparse_stride,
+            "action_sample_indices": self.action_sample_indices.tolist(),
+            "num_train_timesteps": int(self.noise_scheduler.config.num_train_timesteps),
+        }
+        return {"num_samples": len(dataset), "config": self.config}
+
+    def save_policy(self, checkpoint_dir: str | Path) -> None:
+        if self.noise_pred_net is None or self.stats is None or self.config is None:
+            raise RuntimeError("Train or load a policy before saving.")
+        ckpt_dir = Path(os.path.expanduser(str(checkpoint_dir)))
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(self.noise_pred_net.state_dict(), ckpt_dir / "noise_pred_net.pt")
+        _save_stats(self.stats, ckpt_dir / "norm_stats.json")
+        with open(ckpt_dir / "config.json", "w", encoding="utf-8") as f:
+            json.dump(self.config, f, indent=2)
+
+    def load_policy(self, checkpoint_dir: str | Path) -> None:
+        ckpt_dir = Path(os.path.expanduser(str(checkpoint_dir)))
+        with open(ckpt_dir / "config.json", encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.dense_prefix = int(cfg["dense_prefix"])
+        self.total_horizon = int(cfg["total_horizon"])
+        self.sparse_stride = int(cfg["sparse_stride"])
+        self.action_sample_indices = np.asarray(cfg["action_sample_indices"], dtype=np.int64)
+        self.pred_horizon = int(cfg["pred_horizon"])
+        self.obs_horizon = int(cfg["obs_horizon"])
+        self.action_horizon = int(cfg["action_horizon"])
+        self.obs_dim = int(cfg["obs_dim"])
+        self.action_dim = int(cfg["action_dim"])
+        self.num_train_timesteps = int(cfg.get("num_train_timesteps", self.num_train_timesteps))
+        self.config = cfg
+        self.stats = _load_stats(ckpt_dir / "norm_stats.json")
+        self._build_model(self.action_dim, self.obs_horizon * self.obs_dim)
+        assert self.noise_pred_net is not None
+        self.noise_pred_net.load_state_dict(torch.load(ckpt_dir / "noise_pred_net.pt", map_location=self.device))
+
+    @torch.no_grad()
+    def sample_trajectories(
+        self,
+        obs: np.ndarray | torch.Tensor,
+        *,
+        num_samples: int = 1,
+        num_inference_steps: int | None = None,
+        unnormalize: bool = True,
+    ) -> np.ndarray:
+        if self.noise_pred_net is None or self.noise_scheduler is None:
+            raise RuntimeError("Train or load a policy before sampling.")
+        if self.stats is None or self.obs_horizon is None or self.obs_dim is None or self.action_dim is None:
+            raise RuntimeError("Policy stats/config are missing.")
+
+        obs_np = np.asarray(obs, dtype=np.float32)
+        if obs_np.ndim == 1:
+            obs_np = obs_np[None, None, :]
+        elif obs_np.ndim == 2:
+            obs_np = obs_np[None, :, :]
+        elif obs_np.ndim != 3:
+            raise ValueError(f"obs must be (D,), (H,D), or (B,H,D); got {obs_np.shape}")
+
+        if obs_np.shape[-1] != self.obs_dim:
+            raise ValueError(f"obs last dim must be {self.obs_dim}, got {obs_np.shape[-1]}")
+
+        if obs_np.shape[1] < self.obs_horizon:
+            pad = np.repeat(obs_np[:, -1:, :], self.obs_horizon - obs_np.shape[1], axis=1)
+            obs_np = np.concatenate([obs_np, pad], axis=1)
+        elif obs_np.shape[1] > self.obs_horizon:
+            obs_np = obs_np[:, : self.obs_horizon, :]
+
+        if obs_np.shape[0] == 1 and num_samples > 1:
+            obs_np = np.repeat(obs_np, int(num_samples), axis=0)
+        elif obs_np.shape[0] != int(num_samples):
+            raise ValueError(f"obs batch ({obs_np.shape[0]}) must equal num_samples ({num_samples})")
+
+        nobs = normalize_data(obs_np, self.stats["obs"]).astype(np.float32)
+        obs_cond = torch.from_numpy(nobs).to(self.device).flatten(start_dim=1)
+
+        if num_inference_steps is None:
+            num_inference_steps = int(self.noise_scheduler.config.num_train_timesteps)
+        self.noise_scheduler.set_timesteps(int(num_inference_steps), device=self.device)
+        sample = torch.randn(int(num_samples), self.pred_horizon, self.action_dim, device=self.device)
+
+        self.noise_pred_net.eval()
+        for t in self.noise_scheduler.timesteps:
+            t_b = torch.full((int(num_samples),), t, device=self.device, dtype=torch.long)
+            noise_pred = self.noise_pred_net(sample, t_b, global_cond=obs_cond)
+            sample = self.noise_scheduler.step(noise_pred, t, sample).prev_sample
+
+        out = sample.detach().cpu().numpy()
+        if unnormalize:
+            out = unnormalize_data(out, self.stats["action"])
+        return out.astype(np.float32)

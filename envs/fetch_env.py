@@ -112,30 +112,38 @@ class FetchGame:
         for y in range(0, self.HEIGHT, grid_size):
             pygame.draw.line(self.screen, self.GRID_COLOR, (0, y), (self.WIDTH, y), 1)
 
-    def move_human(self, target_x: float, target_y: float) -> None:
+    def move_human(self, target_x: float, target_y: float, move_absolute: bool = False) -> None:
         self.latest_human_target = (target_x, target_y)
-        dx, dy = target_x - self.human_x, target_y - self.human_y
-        distance = math.sqrt(dx**2 + dy**2)
+        if move_absolute:
+            self.human_x = target_x
+            self.human_y = target_y
+        else:
+            dx, dy = target_x - self.human_x, target_y - self.human_y
+            distance = math.sqrt(dx**2 + dy**2)
 
-        if distance > 0:
-            move_x = (dx / distance) * min(self.human_max_speed * self.dt, distance)
-            move_y = (dy / distance) * min(self.human_max_speed * self.dt, distance)
-            self.human_x += move_x
-            self.human_y += move_y
+            if distance > 0:
+                move_x = (dx / distance) * min(self.human_max_speed * self.dt, distance)
+                move_y = (dy / distance) * min(self.human_max_speed * self.dt, distance)
+                self.human_x += move_x
+                self.human_y += move_y
 
         if self.human_task_record:
             self.human_task_path.append((float(self.human_x), float(self.human_y)))
             self.human_drag_tracking.append(1 if self.dragging_index_human is not None else -1)
 
-    def move_robot(self, target_x: float, target_y: float) -> None:
+    def move_robot(self, target_x: float, target_y: float, move_absolute: bool = False) -> None:
         self.latest_robot_target = (target_x, target_y)
-        dx, dy = target_x - self.robot_x, target_y - self.robot_y
-        distance = math.sqrt(dx**2 + dy**2)
-        if distance > 0:
-            move_x = (dx / distance) * min(self.robot_max_speed * self.dt, distance)
-            move_y = (dy / distance) * min(self.robot_max_speed * self.dt, distance)
-            self.robot_x += move_x
-            self.robot_y += move_y
+        if move_absolute:
+            self.robot_x = target_x
+            self.robot_y = target_y
+        else:
+            dx, dy = target_x - self.robot_x, target_y - self.robot_y
+            distance = math.sqrt(dx**2 + dy**2)
+            if distance > 0:
+                move_x = (dx / distance) * min(self.robot_max_speed * self.dt, distance)
+                move_y = (dy / distance) * min(self.robot_max_speed * self.dt, distance)
+                self.robot_x += move_x
+                self.robot_y += move_y
 
         if self.robot_task_record:
             self.robot_task_path.append((float(self.robot_x), float(self.robot_y)))
@@ -382,14 +390,14 @@ class FetchGame:
         """Robot-centric observation (position); extend as needed."""
         return [self.robot_x, self.robot_y]
 
-    def step(self, controls: dict[str, tuple[float, float]]) -> list[float]:
+    def step(self, controls: dict[str, tuple[float, float]], move_absolute: bool = False) -> list[float]:
         self.update_objects()
         if "human" in controls:
             human_x, human_y = controls["human"]
-            self.move_human(human_x, human_y)
+            self.move_human(human_x, human_y, move_absolute = move_absolute)
         if "robot" in controls:
             robot_x, robot_y = controls["robot"]
-            self.move_robot(robot_x, robot_y)
+            self.move_robot(robot_x, robot_y, move_absolute = move_absolute)
         return self.get_obs()
 
     def get_action(self) -> tuple[int, int]:
