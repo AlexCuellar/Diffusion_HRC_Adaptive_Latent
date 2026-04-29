@@ -151,6 +151,7 @@ class PushTStateDataset(torch.utils.data.Dataset):
 
         print("ACTION SHAPE: ", train_data["action"].shape)
         print("OBS SHAPE: ", train_data["obs"].shape)
+        self.obs_dim = int(train_data["obs"].shape[1])
         episode_ends = dataset_root['meta']['episode_ends'][:]
 
         if raw_pred_horizon is None:

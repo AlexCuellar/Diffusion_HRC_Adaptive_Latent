@@ -223,9 +223,13 @@ class TrajectoryDiffusion:
         if obs_cond is None:
             nobs = torch.from_numpy(np.stack(obs_batches, axis=0)).to(self.device)
             obs_cond = nobs[:, :obs_horizon, :].flatten(start_dim=1).to(dtype=torch.float32)
-        else:
+        elif obs_cond.shape[1] == dataset.obs_dim:
             obs_cond = obs_cond.to(self.device)
             obs_cond = torch.tile(obs_cond, (num_samples, obs_horizon))
+        elif obs_cond.shape[1] == obs_horizon*dataset.obs_dim:
+            obs_cond = obs_cond.to(self.device)
+            obs_cond = torch.tile(obs_cond, (num_samples, 1))
+        print(f"obs_cond shape: {obs_cond.shape}")
         # print("obs_cond before cat")
         # print(obs_cond)
         embed_dim = int(dataset.embedding_dim)

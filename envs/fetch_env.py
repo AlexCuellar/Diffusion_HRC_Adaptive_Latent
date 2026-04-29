@@ -304,6 +304,17 @@ class FetchGame:
         self.clock = pygame.time.Clock()
         self.doing_task = True
 
+    @staticmethod
+    def _lerp_rgb(
+        a: tuple[int, int, int], b: tuple[int, int, int], t: float
+    ) -> tuple[int, int, int]:
+        t = max(0.0, min(1.0, float(t)))
+        return (
+            int(round(a[0] * (1.0 - t) + b[0] * t)),
+            int(round(a[1] * (1.0 - t) + b[1] * t)),
+            int(round(a[2] * (1.0 - t) + b[2] * t)),
+        )
+
     def render(
         self,
         mode: str = "human",
@@ -314,16 +325,24 @@ class FetchGame:
         traj_point_radius: int = 5,
         traj_line_color: Optional[tuple[int, int, int]] = None,
         traj_colors: Optional[list[tuple[int, int, int]]] = None,
+        traj_time_gradient: bool = False,
+        traj_gradient_start: tuple[int, int, int] = (55, 110, 230),
+        traj_gradient_end: tuple[int, int, int] = (230, 55, 55),
     ) -> np.ndarray:
         """
         Draw the scene onto ``self.screen``. If ``mode == "human"`` and ``update_window``,
         blit to the pygame window and pump events.
 
         When ``trajs`` is set, each path is drawn as circles of radius ``traj_point_radius``
-        (use ``0`` to skip). If ``traj_line_width > 0`` and a path has at least two points,
-        ``pygame.draw.lines`` is used between consecutive samples (good for dense overlays).
+        (use ``0`` to skip, unless ``traj_time_gradient`` is True — then a default radius is used).
+        If ``traj_line_width > 0`` and a path has at least two points,
+        ``pygame.draw.lines`` is used between consecutive samples (unless ``traj_time_gradient``).
         If ``traj_colors`` is set, entry ``i`` overrides the line and point color for ``trajs[i]``;
         otherwise ``traj_line_color`` (default black) is used for every path.
+
+        If ``traj_time_gradient`` is True, lines are not drawn; each point is filled with a color
+        interpolated from ``traj_gradient_start`` (earlier / near-term samples) to
+        ``traj_gradient_end`` (later samples) — default blue toward red along the horizon.
 
         Returns an RGB uint8 array (H, W, 3).
         """
@@ -357,21 +376,38 @@ class FetchGame:
 
         if trajs is not None:
             default_line = traj_line_color if traj_line_color is not None else self.BLACK
+            pr = traj_point_radius
+            if traj_time_gradient and pr <= 0:
+                pr = 4
             for i, traj in enumerate(trajs):
                 line_color = default_line
                 if traj_colors is not None and i < len(traj_colors):
                     line_color = traj_colors[i]
-                if len(traj) >= 2 and traj_line_width > 0:
-                    pts = [(int(p[0]), int(p[1])) for p in traj]
-                    pygame.draw.lines(self.screen, line_color, False, pts, traj_line_width)
-                if traj_point_radius > 0:
-                    for point in traj:
+                if traj_time_gradient:
+                    n = len(traj)
+                    if n == 0:
+                        continue
+                    for k, point in enumerate(traj):
+                        u = float(k) / float(max(n - 1, 1))
+                        pc = self._lerp_rgb(traj_gradient_start, traj_gradient_end, u)
                         pygame.draw.circle(
                             self.screen,
-                            line_color,
+                            pc,
                             (int(point[0]), int(point[1])),
-                            traj_point_radius,
+                            pr,
                         )
+                else:
+                    if len(traj) >= 2 and traj_line_width > 0:
+                        pts = [(int(p[0]), int(p[1])) for p in traj]
+                        pygame.draw.lines(self.screen, line_color, False, pts, traj_line_width)
+                    if traj_point_radius > 0:
+                        for point in traj:
+                            pygame.draw.circle(
+                                self.screen,
+                                line_color,
+                                (int(point[0]), int(point[1])),
+                                traj_point_radius,
+                            )
 
         if self.show_human_target_marker and self.latest_human_target is not None:
             hx, hy = int(self.latest_human_target[0]), int(self.latest_human_target[1])
