@@ -6,6 +6,7 @@ embeddings_gmm/__pycache__/*
 envs/__pycache__/*
 trajectory_embedding_vae/__pycache__/*
 trajectory_diffusion/__pycache__/*
+diffusion_robot_policy/__pycache__/*
 __pycache__/*
 .vscode/*
 .cursor/*

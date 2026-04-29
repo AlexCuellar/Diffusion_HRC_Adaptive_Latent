@@ -99,7 +99,7 @@ def _rollout_and_save_video(
     for step in range(int(max_steps)):
         sim_t = float(step) * float(dt)
         obs_t = _obs_from_env(env, obs_dim, sim_t)
-        print(f"sim_t: {sim_t}, obs_t: {obs_t}")
+        print(f"obs_t: {obs_t}")
         obs_hist.append(obs_t)
         if len(obs_hist) > obs_h:
             obs_hist = obs_hist[-obs_h:]
@@ -107,9 +107,8 @@ def _rollout_and_save_video(
         if current_plan is None or plan_idx >= len(current_plan) or step % max(1, int(replan_every)) == 0:
             obs_seq = np.stack(obs_hist, axis=0)
             print(f"obs_seq: {obs_seq[-1]}")
-            sampled = policy.sample_trajectories(obs_seq, num_samples=1, unnormalize=True)
-            current_plan = sampled[0]
-            print(f"current_plan: {current_plan}")
+            sampled = policy.sample_trajectories(obs_seq, num_samples=10, unnormalize=True)
+            current_plan = sampled[0][obs_h-1:, :]
             plan_idx = 0
 
         act = current_plan[min(plan_idx, len(current_plan) - 1)]
@@ -135,12 +134,12 @@ def _rollout_and_save_video(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "robot_01_aug.zarr"))
+    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "robot_01_aug2.zarr"))
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "robot_diffusion"))
     parser.add_argument("--load-checkpoint", type=str, default="")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--obs-horizon", type=int, default=2)
-    parser.add_argument("--action-horizon", type=int, default=8)
+    parser.add_argument("--action-horizon", type=int, default=16)
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -152,8 +151,8 @@ def main() -> None:
     parser.add_argument("--max-trajectories-on-plot", type=int, default=80)
     parser.add_argument("--traj-line-width", type=int, default=2)
     parser.add_argument("--dt", type=float, default=0.05)
-    parser.add_argument("--max-steps", type=int, default=300)
-    parser.add_argument("--replan-every", type=int, default=8)
+    parser.add_argument("--max-steps", type=int, default=200)
+    parser.add_argument("--replan-every", type=int, default=16)
     parser.add_argument("--fps", type=int, default=10)
     args = parser.parse_args()
 

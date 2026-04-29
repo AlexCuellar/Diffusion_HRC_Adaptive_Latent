@@ -152,6 +152,6 @@ def render_fetch_with_zarr_trajectories(
 
 if __name__ == "__main__":
     render_fetch_with_zarr_trajectories(
-        "data/fetch_human_data/human_01_aug.zarr",
+        "data/fetch_robot_data/robot_01_aug2.zarr",
         show_window=True,
     )

@@ -107,7 +107,7 @@ def hazard_distance_per_step(
 ) -> np.ndarray:
     d_obj = min_distance_to_circles(xy, object_centers, object_hazard_radius)
     d_del = min_distance_to_rects(xy, deletion_rects)
-    return np.minimum(d_obj, d_del)
+    return np.minimum(d_obj, d_del*2)
 
 def augmentation_weight(
     dist: np.ndarray, zero_at_or_below: float, full_at_or_above: float
@@ -119,7 +119,7 @@ def augmentation_weight(
     if full_at_or_above <= zero_at_or_below:
         full_at_or_above = zero_at_or_below + 1e-3
     w = (dist - zero_at_or_below) / (full_at_or_above - zero_at_or_below)
-    return np.clip(w, 0.0, 1.0)
+    return np.clip(w, 0.2, 1.0)
 
 def build_sine_offset(
     t: int, rng: np.random.Generator, amp_scale: float, freq_lo: float, freq_hi: float
@@ -211,9 +211,9 @@ def main() -> None:
     p.add_argument("--object-hazard-radius", type=float, default=None, help="Treat each object as a disk of this radius (px) for proximity (default: 20*SIZE_MULTIPLY + margin).")
     p.add_argument("--atten-zero-dist", type=float, default=0.0, help="Augmentation weight 0 when hazard distance <= this (after object/deletion geometry).")
     p.add_argument("--atten-full-dist", type=float, default=90.0, help="Augmentation weight 1 when hazard distance >= this (linear ramp in between).")
-    p.add_argument("--amp-scale", type=float, default=60.0, help="Max sine amplitude scale (pixels).")
-    p.add_argument("--freq-lo", type=float, default=0.35, help="Min cycles per trajectory.")
-    p.add_argument("--freq-hi", type=float, default=0.40, help="Max cycles per trajectory.")
+    p.add_argument("--amp-scale", type=float, default=10.0, help="Max sine amplitude scale (pixels).")
+    p.add_argument("--freq-lo", type=float, default=0.5, help="Min cycles per trajectory.")
+    p.add_argument("--freq-hi", type=float, default=2.0, help="Max cycles per trajectory.")
     p.add_argument("--no-clip", action="store_true", help="Do not clip augmented coordinates to the board.")
     args = p.parse_args()
 
