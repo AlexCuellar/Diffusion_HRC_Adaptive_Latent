@@ -26,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from skvideo.io import vwrite
 
 # Headless pygame (must be set before pygame.display / FetchGame first render)
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -88,9 +89,7 @@ def _write_video_cv2(path: Path, frames: list[np.ndarray], fps: float) -> None:
 
 
 def _write_video_imageio(path: Path, frames: list[np.ndarray], fps: float) -> None:
-    import imageio.v2 as imageio
-
-    imageio.mimsave(str(path), frames, fps=fps)
+    vwrite(str(path), frames, inputdict={"-r": str(fps)})
 
 
 def run_episode_video(
