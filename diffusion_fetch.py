@@ -217,6 +217,10 @@ def main() -> None:
         td._embedding_gmm.plot_embedding_space(sampled_embedding, gmm_plot)
         print(f"gmm pi: {td._embedding_gmm.pi}")
         out_path = f"{stem}_personalized{suf}"
+        # SAVE PERSONALIZED GMM
+        # gmm_path = str(_REPO_ROOT / "checkpoints" / "GMM" / "personalized_gmm_fetch.joblib")
+        # td._embedding_gmm.save(gmm_path)
+        # print(f"Saved personalized GMM -> {gmm_path}")
 
 
     print("Sampling fetch trajectories (GMM conditioning)")

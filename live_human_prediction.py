@@ -4,6 +4,9 @@ Replay a **random episode** from a fetch zarr (``state`` / ``action`` layout as 
 step the pygame environment along the recorded human path, overlay human trajectory predictions
 from ``TrajectoryDiffusion`` + embedding GMM, and write **all frames to a video file**.
 
+Optionally **encode that episode** with a trajectory VAE (``encoder.pt`` + ``train_meta.json``)
+and run **N** ``AdaptiveBehaviorGMM.update_posterior`` steps on the loaded GMM before sampling.
+
 No interactive window: use SDL dummy video so rendering works without a display when needed.
 
 Example::
@@ -13,6 +16,8 @@ Example::
       --episode-embeddings checkpoints/trajectory_vae_fetch/embeddings.npy \\
       --checkpoint checkpoints/trajectory_diffusion_fetch \\
       --embedding-gmm checkpoints/GMM/gmm_fetch.joblib \\
+      --vae-checkpoint checkpoints/trajectory_vae_fetch \\
+      --personalize-iters 50 \\
       --output out/human_pred_replay.mp4
 """
 
@@ -39,6 +44,7 @@ if str(_ROOT) not in sys.path:
 
 from diffusion_human_prediction.dataset import PushTStateDataset, normalize_data
 from diffusion_human_prediction.trajectory_diffusion import TrajectoryDiffusion
+from trajectory_embedding_vae.embedding_encoder import TrajectoryEmbeddingEncoder
 
 from envs.fetch_env import HEIGHT, WIDTH, FetchGame
 
@@ -73,6 +79,39 @@ def _rollouts_to_trajs(rollouts: np.ndarray, max_traj: int) -> list[list[tuple[f
         row = rollouts[i]
         out.append([(float(row[t, 0]), float(row[t, 1])) for t in range(row.shape[0])])
     return out
+
+
+def personalize_gmm_from_episode_embedding(
+    trajectory_diffusion: TrajectoryDiffusion,
+    encoder: TrajectoryEmbeddingEncoder,
+    state_episode: np.ndarray,
+    dataset: PushTStateDataset,
+    *,
+    num_gmm_updates: int,
+) -> np.ndarray:
+    """
+    Encode a recorded ``state`` trajectory with the trained trajectory VAE, then apply
+    ``num_gmm_updates`` online posterior steps on the diffusion model's loaded embedding GMM
+    (:meth:`embeddings_gmm.GMM.AdaptiveBehaviorGMM.update_posterior`).
+
+    The GMM is updated **in place** on ``trajectory_diffusion`` (same object used for sampling).
+
+    Returns the **raw** VAE latent mean ``(E,)`` (same space as ``embeddings.npy`` rows).
+    """
+    if num_gmm_updates <= 0:
+        raise ValueError("num_gmm_updates must be positive when calling this function.")
+
+    gmm = trajectory_diffusion._embedding_gmm
+    if gmm is None:
+        raise RuntimeError("Call TrajectoryDiffusion.load_embedding_gmm before personalization.")
+    emb = encoder.encode_trajectory(state_episode).astype(np.float64)
+    # trajectory_diffusion._embedding_gmm.random_state = 3
+    # emb = trajectory_diffusion._embedding_gmm.sample_behavior(1)
+    emb = normalize_data(emb, dataset.stats["embedding"])
+
+    for _ in range(int(num_gmm_updates)):
+        gmm.update_posterior(emb)
+    return emb.astype(np.float32)
 
 
 def _write_video_cv2(path: Path, frames: list[np.ndarray], fps: float) -> None:
@@ -111,6 +150,8 @@ def run_episode_video(
     traj_point_radius: int,
     seed: int | None,
     episode_index: int | None,
+    vae_checkpoint_dir: str | None,
+    personalize_iters: int,
 ) -> None:
     ds_path = os.path.expanduser(dataset_path)
     emb_path = os.path.expanduser(episode_embeddings)
@@ -155,6 +196,12 @@ def run_episode_video(
     state_ep = state_full[start:end].copy()
     if state_ep.shape[0] == 0:
         raise ValueError(f"Episode {ep_idx} is empty.")
+    if personalize_iters > 0:
+        if not vae_checkpoint_dir or not str(vae_checkpoint_dir).strip():
+            raise ValueError("--vae-checkpoint is required when --personalize-iters > 0")
+        enc = TrajectoryEmbeddingEncoder(str(vae_checkpoint_dir).strip(), device=torch.device(device))
+        emb = personalize_gmm_from_episode_embedding(td, enc, state_ep, dataset, num_gmm_updates=int(personalize_iters))
+        print(f"Personalized GMM with VAE embedding (dim {emb.shape[0]}), {int(personalize_iters)} update(s).")
 
     pygame.init()
     env = FetchGame(_default_object_layout(), dt=dt)
@@ -221,7 +268,7 @@ def main() -> None:
     p.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch" / "embeddings.npy"), help="embeddings.npy used when training the diffusion model.",)
     p.add_argument("--checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion_fetch"), help="Trajectory diffusion checkpoint directory.",)
     p.add_argument("--embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch.joblib"), help="AdaptiveBehaviorGMM joblib path.",)
-    p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "human_pred_replay.mp4"), help="Output video path (e.g. out/replay.mp4).",)
+    p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "personalized_human_pred_replay.mp4"), help="Output video path (e.g. out/replay.mp4).",)
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)
     p.add_argument("--action-horizon", type=int, default=1)
@@ -234,6 +281,8 @@ def main() -> None:
     p.add_argument("--traj-point-radius", type=int, default=4, help="Pixel radius for each predicted trajectory point (gradient blue→red along horizon).",)
     p.add_argument("--seed", type=int, default=None, help="RNG seed for episode choice.")
     p.add_argument("--episode-index", type=int, default=None, help="Fixed episode index (overrides random choice).")
+    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
+    p.add_argument("--personalize-iters", type=int, default=50, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
     args = p.parse_args()
 
     run_episode_video(
@@ -254,6 +303,8 @@ def main() -> None:
         traj_point_radius=int(args.traj_point_radius),
         seed=args.seed,
         episode_index=args.episode_index,
+        vae_checkpoint_dir=args.vae_checkpoint,
+        personalize_iters=int(args.personalize_iters),
     )
 
 

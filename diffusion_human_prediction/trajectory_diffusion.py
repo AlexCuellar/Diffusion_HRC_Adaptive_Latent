@@ -229,7 +229,7 @@ class TrajectoryDiffusion:
         elif obs_cond.shape[1] == obs_horizon*dataset.obs_dim:
             obs_cond = obs_cond.to(self.device)
             obs_cond = torch.tile(obs_cond, (num_samples, 1))
-        print(f"obs_cond shape: {obs_cond.shape}")
+        # print(f"obs_cond shape: {obs_cond.shape}")
         # print("obs_cond before cat")
         # print(obs_cond)
         embed_dim = int(dataset.embedding_dim)
