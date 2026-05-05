@@ -134,7 +134,7 @@ def _rollout_and_save_video(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "robot_01_aug2.zarr"))
+    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "robot_02_aug.zarr"))
     parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "robot_diffusion"))
     parser.add_argument("--load-checkpoint", type=str, default="")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")

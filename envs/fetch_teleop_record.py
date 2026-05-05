@@ -216,8 +216,8 @@ def run_teleop(role: str, out_path: str, dt: float) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--role", type=str, required=True, choices=("human", "robot"))
-    p.add_argument("--out", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "robot_01.zarr"), help="Zarr directory (episodes appended when you save).")
-    p.add_argument("--dt", type=float, default=0.05, help="Simulation timestep (smaller = smoother recording).")
+    p.add_argument("--out", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "human_03.zarr"), help="Zarr directory (episodes appended when you save).")
+    p.add_argument("--dt", type=float, default=0.1, help="Simulation timestep (smaller = smoother recording).")
     args = p.parse_args()
     run_teleop(args.role, args.out, float(args.dt))
 
