@@ -100,17 +100,21 @@ def personalize_gmm_from_episode_embedding(
     """
     if num_gmm_updates <= 0:
         raise ValueError("num_gmm_updates must be positive when calling this function.")
-
     gmm = trajectory_diffusion._embedding_gmm
     if gmm is None:
         raise RuntimeError("Call TrajectoryDiffusion.load_embedding_gmm before personalization.")
     emb = encoder.encode_trajectory(state_episode).astype(np.float64)
+    gmm.plot_embedding_space(emb.reshape(1, -1), _ROOT / "results" / "plots" / "GMM" / f"personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
+    print(f"Wrote plot -> personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
     # trajectory_diffusion._embedding_gmm.random_state = 3
     # emb = trajectory_diffusion._embedding_gmm.sample_behavior(1)
     emb = normalize_data(emb, dataset.stats["embedding"])
-
+    gmm.learning_rate = 0.3
     for _ in range(int(num_gmm_updates)):
         gmm.update_posterior(emb)
+    # PLOT UPDATED GMM
+    # gmm.plot_embedding_space(emb.reshape(1, -1), _ROOT / "results" / "plots" / "GMM" / f"personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
+    # print(f"Wrote plot -> personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
     return emb.astype(np.float32)
 
 
