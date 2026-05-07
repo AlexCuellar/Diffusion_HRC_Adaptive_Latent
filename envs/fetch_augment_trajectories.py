@@ -8,6 +8,12 @@ Augmentation strength is **reduced** near draggable objects and deletion zones (
 distance to expanded hazard geometry). Proximity uses the **original** trajectory before the sine
 offset is applied.
 
+**Temporal / speed resampling** (optional, default on): each augmented episode picks a speed factor
+in ``[--speed-min, --speed-max]`` (default ``0.5`` to ``2.0``). The demonstration is resampled
+with **linear interpolation** along the piecewise-linear path in index space: faster than real time
+(factor ``> 1``) yields **fewer** waypoints; slower (factor ``< 1``) yields **more**. Resampling is
+applied before the sine offset.
+
 Example::
 
     python envs/fetch_augment_trajectories.py \\
@@ -121,6 +127,71 @@ def augmentation_weight(
     w = (dist - zero_at_or_below) / (full_at_or_above - zero_at_or_below)
     return np.clip(w, 0.2, 1.0)
 
+def _interp_rows_along_index(
+    arr: np.ndarray, u: np.ndarray
+) -> np.ndarray:
+    """
+    Piecewise-linear interpolation of ``arr`` (T, D) along row index.
+
+    ``u`` shape (U,) with values in ``[0, T - 1]``. Each output row is a convex combination of
+    adjacent rows of ``arr``.
+    """
+    t = arr.shape[0]
+    if t == 0:
+        raise ValueError("Cannot interpolate empty trajectory.")
+    if t == 1:
+        return np.repeat(arr.astype(np.float64, copy=False), u.shape[0], axis=0)
+    u = np.asarray(u, dtype=np.float64)
+    u = np.clip(u, 0.0, float(t - 1))
+    k = np.floor(u).astype(np.int64)
+    k = np.clip(k, 0, t - 2)
+    frac = u - k.astype(np.float64)
+    a0 = arr[k].astype(np.float64, copy=False)
+    a1 = arr[k + 1].astype(np.float64, copy=False)
+    out = (1.0 - frac)[:, None] * a0 + frac[:, None] * a1
+    return out
+
+
+def resample_episode_speed_linear(
+    episode: dict[str, np.ndarray],
+    speed_factor: float,
+) -> dict[str, np.ndarray]:
+    """
+    Change apparent demonstration speed by resampling along linear segments between waypoints.
+
+    ``speed_factor``: ``> 1`` means fewer samples (faster motion along the same path), ``< 1`` means
+    more samples (slower). Length becomes ``max(2, round(T / speed_factor))``.
+    """
+    sf = float(speed_factor)
+    if sf <= 0 or not np.isfinite(sf):
+        raise ValueError(f"speed_factor must be positive and finite, got {speed_factor}")
+
+    base = np.asarray(episode["state"], dtype=np.float64)
+    if base.ndim != 2:
+        raise ValueError(f"state must be 2-D, got {base.shape}")
+    t_len = base.shape[0]
+    if t_len < 2:
+        return {k: np.asarray(v, dtype=np.float32).copy() for k, v in episode.items()}
+
+    t_new = int(max(2, round(t_len / sf)))
+    u = np.linspace(0.0, float(t_len - 1), t_new, dtype=np.float64)
+
+    out_ep: dict[str, np.ndarray] = {}
+    for key, val in episode.items():
+        v = np.asarray(val)
+        if v.shape[0] != t_len:
+            raise ValueError(
+                f"Episode key {key!r} has length {v.shape[0]} != state length {t_len}"
+            )
+        if v.ndim == 1:
+            v2 = v[:, None]
+            interp = _interp_rows_along_index(v2, u)
+            out_ep[key] = interp[:, 0].astype(np.float32)
+        else:
+            out_ep[key] = _interp_rows_along_index(v, u).astype(np.float32)
+    return out_ep
+
+
 def build_sine_offset(
     t: int, rng: np.random.Generator, amp_scale: float, freq_lo: float, freq_hi: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -211,11 +282,19 @@ def main() -> None:
     p.add_argument("--object-hazard-radius", type=float, default=None, help="Treat each object as a disk of this radius (px) for proximity (default: 20*SIZE_MULTIPLY + margin).")
     p.add_argument("--atten-zero-dist", type=float, default=0.0, help="Augmentation weight 0 when hazard distance <= this (after object/deletion geometry).")
     p.add_argument("--atten-full-dist", type=float, default=90.0, help="Augmentation weight 1 when hazard distance >= this (linear ramp in between).")
-    p.add_argument("--amp-scale", type=float, default=30.0, help="Max sine amplitude scale (pixels).")
+    p.add_argument("--amp-scale", type=float, default=15.0, help="Max sine amplitude scale (pixels).")
     p.add_argument("--freq-lo", type=float, default=0.35, help="Min cycles per trajectory.")
     p.add_argument("--freq-hi", type=float, default=0.55, help="Max cycles per trajectory.")
     p.add_argument("--no-clip", action="store_true", help="Do not clip augmented coordinates to the board.")
+    p.add_argument("--speed-min", type=float, default=0.3, help="Minimum per-episode speed factor for linear resampling (0.5 = half speed, more points).")
+    p.add_argument("--speed-max", type=float, default=1.3, help="Maximum per-episode speed factor (2.0 = double speed, fewer points).")
+    p.add_argument("--no-speed-resample", action="store_true", help="Disable temporal resampling; keep original waypoint counts before sine augmentation.")
     args = p.parse_args()
+
+    if float(args.speed_min) <= 0 or float(args.speed_max) <= 0:
+        raise SystemExit("--speed-min and --speed-max must be positive.")
+    if float(args.speed_min) > float(args.speed_max):
+        raise SystemExit("--speed-min must be <= --speed-max.")
 
     in_path = os.path.expanduser(args.in_path)
     out_path = os.path.expanduser(args.out_path)
@@ -258,6 +337,9 @@ def main() -> None:
     n_src = len(episodes)
     for _ in range(args.num):
         src = episodes[int(rng.integers(0, n_src))]
+        if not args.no_speed_resample:
+            speed = float(rng.uniform(float(args.speed_min), float(args.speed_max)))
+            src = resample_episode_speed_linear(src, speed)
         aug = augment_episode(
             src,
             rng,

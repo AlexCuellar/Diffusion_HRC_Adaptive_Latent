@@ -104,17 +104,15 @@ def personalize_gmm_from_episode_embedding(
     if gmm is None:
         raise RuntimeError("Call TrajectoryDiffusion.load_embedding_gmm before personalization.")
     emb = encoder.encode_trajectory(state_episode).astype(np.float64)
-    gmm.plot_embedding_space(emb.reshape(1, -1), _ROOT / "results" / "plots" / "GMM" / f"personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
-    print(f"Wrote plot -> personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
     # trajectory_diffusion._embedding_gmm.random_state = 3
     # emb = trajectory_diffusion._embedding_gmm.sample_behavior(1)
     emb = normalize_data(emb, dataset.stats["embedding"])
-    gmm.learning_rate = 0.3
+    gmm.learning_rate = 0.1
     for _ in range(int(num_gmm_updates)):
         gmm.update_posterior(emb)
     # PLOT UPDATED GMM
-    # gmm.plot_embedding_space(emb.reshape(1, -1), _ROOT / "results" / "plots" / "GMM" / f"personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
-    # print(f"Wrote plot -> personalized_updated_gmm_for_live_{num_gmm_updates}_updates.png")
+    gmm.plot_embedding_space(emb.reshape(1, -1), _ROOT / "results" / "plots" / "GMM" / f"personalized_updated_gmm_for_live_cyclic_{num_gmm_updates}_updates.png")
+    print(f"Wrote plot -> personalized_updated_gmm_for_live_cyclic_{num_gmm_updates}_updates.png")
     return emb.astype(np.float32)
 
 
@@ -193,7 +191,7 @@ def run_episode_video(
             raise ValueError(f"--episode-index {ep_idx} out of range [0, {n_eps})")
     else:
         ep_idx = int(rng.integers(0, n_eps))
-
+    print(f"Episode index: {ep_idx}")
     start = int(ends[ep_idx - 1]) if ep_idx > 0 else 0
     end = int(ends[ep_idx])
     state_full = np.asarray(root["data"]["state"][:], dtype=np.float32)
@@ -268,15 +266,15 @@ def run_episode_video(
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "human_03_aug.zarr"), help="Zarr with data/state (T,3) and meta/episode_ends.")
-    p.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch" / "embeddings.npy"), help="embeddings.npy used when training the diffusion model.",)
-    p.add_argument("--checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion_fetch"), help="Trajectory diffusion checkpoint directory.",)
-    p.add_argument("--embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch.joblib"), help="AdaptiveBehaviorGMM joblib path.",)
-    p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "human_pred_replay.mp4"), help="Output video path (e.g. out/replay.mp4).",)
+    p.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "h_cyclic_aug.zarr"), help="Zarr with data/state (T,3) and meta/episode_ends.")
+    p.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic" / "embeddings.npy"), help="embeddings.npy used when training the diffusion model.",)
+    p.add_argument("--checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion_fetch_cyclic"), help="Trajectory diffusion checkpoint directory.",)
+    p.add_argument("--embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch_cyclic.joblib"), help="AdaptiveBehaviorGMM joblib path.",)
+    p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "human_pred_replay_cyclic_personalized.mp4"), help="Output video path (e.g. out/replay.mp4).",)
     p.add_argument("--pred-horizon", type=int, default=32)
     p.add_argument("--obs-horizon", type=int, default=2)
     p.add_argument("--action-horizon", type=int, default=1)
-    p.add_argument("--num-rollouts", type=int, default=12)
+    p.add_argument("--num-rollouts", type=int, default=8)
     p.add_argument("--pred-every", type=int, default=1)
     p.add_argument("--num-inference-steps", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
@@ -285,7 +283,7 @@ def main() -> None:
     p.add_argument("--traj-point-radius", type=int, default=4, help="Pixel radius for each predicted trajectory point (gradient blue→red along horizon).",)
     p.add_argument("--seed", type=int, default=None, help="RNG seed for episode choice.")
     p.add_argument("--episode-index", type=int, default=None, help="Fixed episode index (overrides random choice).")
-    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
+    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
     p.add_argument("--personalize-iters", type=int, default=0, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
     args = p.parse_args()
 
