@@ -56,6 +56,7 @@ class RobotDiffusionPolicy:
         dense_prefix: int = 16,
         total_horizon: int = 64,
         sparse_stride: int = 4,
+        robot_dt: float = 0.05,
     ) -> None:
         if device is None:
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -80,7 +81,7 @@ class RobotDiffusionPolicy:
             sparse_stride=self.sparse_stride,
         )
         self.pred_horizon = int(self.action_sample_indices.size)
-
+        self.robot_dt = robot_dt
         self.noise_pred_net: ConditionalUnet1D | None = None
         self.noise_scheduler: DDPMScheduler | None = None
         self.stats: dict[str, dict[str, np.ndarray]] | None = None
@@ -197,7 +198,7 @@ class RobotDiffusionPolicy:
         assert self.noise_pred_net is not None
         self.noise_pred_net.load_state_dict(torch.load(ckpt_dir / "noise_pred_net.pt", map_location=self.device))
 
-    def _get_reward(self, points_unnormalized: torch.Tensor, human_pred: np.ndarray) -> torch.Tensor:
+    def _get_reward(self, points_unnormalized: torch.Tensor, human_pred: np.ndarray, human_pred_dt: float = 0.1) -> torch.Tensor:
         '''
         Get the reward for the given points and human prediction.
         This is calculated as the minimum distance between any pair of points in the points_unnormalized and the human prediction. 
@@ -207,12 +208,10 @@ class RobotDiffusionPolicy:
         human_pred_tensor = torch.from_numpy(human_pred).to(device=points_unnormalized.device, dtype=points_unnormalized.dtype)
         B, Nx, _ = points_unnormalized.shape
         K, Ny, _ = human_pred_tensor.shape
-        human_dt = 0.1
-        robot_dt = 0.05
         # Match the time step pairs of the points and the human prediction
-        timestep_of_human_pred = torch.arange(0, Ny * human_dt, human_dt)
-        timestep_of_points_dense = torch.arange(robot_dt, self.dense_prefix * robot_dt, robot_dt)
-        timestep_of_points_sparse = torch.arange(self.dense_prefix * robot_dt, self.total_horizon * robot_dt, robot_dt * self.sparse_stride)
+        timestep_of_human_pred = torch.arange(0, Ny * human_pred_dt, human_pred_dt)
+        timestep_of_points_dense = torch.arange(self.robot_dt, self.dense_prefix * self.robot_dt, self.robot_dt)
+        timestep_of_points_sparse = torch.arange(self.dense_prefix * self.robot_dt, self.total_horizon * self.robot_dt, self.robot_dt * self.sparse_stride)
         timestep_of_points = torch.cat([timestep_of_points_dense, timestep_of_points_sparse])
         # print(f"timestep_of_points: {timestep_of_points}")
         # print(f"timestep_of_human_pred: {timestep_of_human_pred}")
@@ -244,7 +243,7 @@ class RobotDiffusionPolicy:
         # Average over the K queries
         return min_dists.mean(dim=0) # Shape: (B)
 
-    def _diffusion_step(self, sample: torch.Tensor, t: torch.Tensor, obs_cond: torch.Tensor, human_pred: np.ndarray | None = None) -> torch.Tensor:
+    def _diffusion_step(self, sample: torch.Tensor, t: torch.Tensor, obs_cond: torch.Tensor, human_pred: np.ndarray | None = None, human_pred_dt: float = 0.1) -> torch.Tensor:
         t_b = torch.full((sample.shape[0],), t, device=self.device, dtype=torch.long)
         noise_pred = self.noise_pred_net(sample, t_b, global_cond=obs_cond)
         step = self.noise_scheduler.step(noise_pred, t, sample)
@@ -257,7 +256,7 @@ class RobotDiffusionPolicy:
                 orignial_sample.cpu(), self.stats["action"]
             )
             with torch.no_grad():
-                rewards = self._get_reward(points_unnormalized, human_pred)
+                rewards = self._get_reward(points_unnormalized, human_pred, human_pred_dt)
                 rewards = 10.0 * rewards
                 try:
                     probs = torch.softmax(rewards, dim=0)
@@ -281,6 +280,7 @@ class RobotDiffusionPolicy:
         num_inference_steps: int | None = None,
         unnormalize: bool = True,
         human_pred: np.ndarray | None = None,
+        human_pred_dt: float = 0.1,
     ) -> np.ndarray:
         if self.noise_pred_net is None or self.noise_scheduler is None:
             raise RuntimeError("Train or load a policy before sampling.")
@@ -319,7 +319,7 @@ class RobotDiffusionPolicy:
 
         self.noise_pred_net.eval()
         for t in self.noise_scheduler.timesteps:
-            sample = self._diffusion_step(sample, t, obs_cond, human_pred)
+            sample = self._diffusion_step(sample, t, obs_cond, human_pred, human_pred_dt)
 
         out = sample.detach().cpu().numpy()
         if unnormalize:

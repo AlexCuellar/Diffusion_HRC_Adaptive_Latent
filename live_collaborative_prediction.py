@@ -265,6 +265,7 @@ def run_collaborative_video(
                 num_inference_steps=robot_num_inference_steps,
                 unnormalize=True,
                 human_pred=human_samples,
+                human_pred_dt=human_dt,
             )
         human_step = min(state_ep.shape[0] - 1, int(sim_step * dt / human_dt))
         robot_step = min(robot_samples.shape[1] - 1, int((sim_step % int(replan_every) + robot_obs_h) * dt / robot_dt))
