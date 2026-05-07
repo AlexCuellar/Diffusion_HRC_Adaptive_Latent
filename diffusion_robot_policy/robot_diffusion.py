@@ -207,11 +207,42 @@ class RobotDiffusionPolicy:
         human_pred_tensor = torch.from_numpy(human_pred).to(device=points_unnormalized.device, dtype=points_unnormalized.dtype)
         B, Nx, _ = points_unnormalized.shape
         K, Ny, _ = human_pred_tensor.shape
-
-        dists = torch.cdist(points_unnormalized.unsqueeze(1), human_pred_tensor.unsqueeze(0))
-        min_dists, _ = dists.view(B, K, -1).min(dim=-1) # Result: (B, K)
-        avg_min_dist = min_dists.mean(dim=1) # Result: (B)
-        return avg_min_dist
+        human_dt = 0.1
+        robot_dt = 0.05
+        # Match the time step pairs of the points and the human prediction
+        timestep_of_human_pred = torch.arange(0, Ny * human_dt, human_dt)
+        timestep_of_points_dense = torch.arange(robot_dt, self.dense_prefix * robot_dt, robot_dt)
+        timestep_of_points_sparse = torch.arange(self.dense_prefix * robot_dt, self.total_horizon * robot_dt, robot_dt * self.sparse_stride)
+        timestep_of_points = torch.cat([timestep_of_points_dense, timestep_of_points_sparse])
+        # print(f"timestep_of_points: {timestep_of_points}")
+        # print(f"timestep_of_human_pred: {timestep_of_human_pred}")
+        # print(f"Nx: {Nx}, Ny: {Ny}")
+        
+        # 2. Pre-calculate Temporal Mapping
+        # Find the index in batch_times closest to each value in query_times
+        # (Nx, 1) - (1, Ny) -> (Nx, Ny)
+        time_diffs = torch.abs(timestep_of_human_pred.unsqueeze(1) - timestep_of_points.unsqueeze(0))
+        nearest_batch_idx = torch.argmin(time_diffs, dim=0) # Shape: (Ny,)
+        # print(f"nearest_batch_idx: {nearest_batch_idx.shape}")
+        # 3. Align the trajectories
+        # Select the points from the batch that match the query timestamps
+        # matched_batch_points shape: (B, Ny, 2)
+        matched_batch_points = human_pred_tensor[:, nearest_batch_idx, :]
+        # print(f"matched_batch_points: {matched_batch_points.shape}")    
+        # 4. Calculate Distances
+        # query_trajs: (K, Ny, 2), matched_batch_points: (B, Ny, 2)
+        # Use broadcasting to get (B, K, Ny, 2) differences
+        diff = matched_batch_points.unsqueeze(1) - points_unnormalized.unsqueeze(0)
+        # print(f"diff: {diff.shape}")
+        # Calculate Euclidean distance for each point pair: (B, K, Ny)
+        dists = torch.norm(diff, dim=-1)
+        # print(f"dists: {dists.shape}")
+        # 5. Reduction
+        # For each batch/query pair (B, K), find the minimum distance along the trajectory
+        min_dists, _ = dists.min(dim=-1) # Shape: (B, K)
+        # print(f"min_dists: {min_dists.shape}")
+        # Average over the K queries
+        return min_dists.mean(dim=0) # Shape: (B)
 
     def _diffusion_step(self, sample: torch.Tensor, t: torch.Tensor, obs_cond: torch.Tensor, human_pred: np.ndarray | None = None) -> torch.Tensor:
         t_b = torch.full((sample.shape[0],), t, device=self.device, dtype=torch.long)

@@ -332,7 +332,7 @@ def main() -> None:
     p.add_argument("--robot-dt", type=float, default=0.05)
     p.add_argument("--max-traj-draw", type=int, default=8)
     p.add_argument("--replan-every", type=int, default=1, help="Re-sample both policies every N simulation steps; within a block, follow rollout index 0.")
-    p.add_argument("--max-steps", type=int, default=200, help="Safety cap if the task never completes.")
+    p.add_argument("--max-steps", type=int, default=150, help="Safety cap if the task never completes.")
     p.add_argument("--traj-line-width", type=int, default=2)
     p.add_argument("--personalize-iters", type=int, default=0, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
     p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
