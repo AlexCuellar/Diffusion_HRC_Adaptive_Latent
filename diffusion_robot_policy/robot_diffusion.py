@@ -197,6 +197,50 @@ class RobotDiffusionPolicy:
         assert self.noise_pred_net is not None
         self.noise_pred_net.load_state_dict(torch.load(ckpt_dir / "noise_pred_net.pt", map_location=self.device))
 
+    def _get_reward(self, points_unnormalized: torch.Tensor, human_pred: np.ndarray) -> torch.Tensor:
+        '''
+        Get the reward for the given points and human prediction.
+        This is calculated as the minimum distance between any pair of points in the points_unnormalized and the human prediction. 
+        '''
+        # Expand shapes to (B, Nx, 1, 2) and (1, 1, Ny, 2) to trigger broadcasting
+        # This computes the difference for every pair of points (Nx, Ny) across the batch
+        human_pred_tensor = torch.from_numpy(human_pred).to(device=points_unnormalized.device, dtype=points_unnormalized.dtype)
+        B, Nx, _ = points_unnormalized.shape
+        K, Ny, _ = human_pred_tensor.shape
+
+        dists = torch.cdist(points_unnormalized.unsqueeze(1), human_pred_tensor.unsqueeze(0))
+        min_dists, _ = dists.view(B, K, -1).min(dim=-1) # Result: (B, K)
+        avg_min_dist = min_dists.mean(dim=1) # Result: (B)
+        return avg_min_dist
+
+    def _diffusion_step(self, sample: torch.Tensor, t: torch.Tensor, obs_cond: torch.Tensor, human_pred: np.ndarray | None = None) -> torch.Tensor:
+        t_b = torch.full((sample.shape[0],), t, device=self.device, dtype=torch.long)
+        noise_pred = self.noise_pred_net(sample, t_b, global_cond=obs_cond)
+        step = self.noise_scheduler.step(noise_pred, t, sample)
+        if human_pred is None:
+            return step.prev_sample
+        else:
+            prev_sample = step.prev_sample
+            orignial_sample = step.pred_original_sample
+            points_unnormalized = unnormalize_data(
+                orignial_sample.cpu(), self.stats["action"]
+            )
+            with torch.no_grad():
+                rewards = self._get_reward(points_unnormalized, human_pred)
+                rewards = 10.0 * rewards
+                try:
+                    probs = torch.softmax(rewards, dim=0)
+                    sampled_indices = torch.multinomial(
+                        probs, num_samples=points_unnormalized.shape[0], replacement=True
+                    )
+                except:
+                    print("SOFTMAX ERROR: ", rewards)
+                    probs = torch.ones(points_unnormalized.shape[0]) / points_unnormalized.shape[0]
+                    sampled_indices = torch.multinomial(
+                        probs, num_samples=points_unnormalized.shape[0], replacement=True
+                    )
+                return prev_sample[sampled_indices]
+        
     @torch.no_grad()
     def sample_trajectories(
         self,
@@ -205,6 +249,7 @@ class RobotDiffusionPolicy:
         num_samples: int = 1,
         num_inference_steps: int | None = None,
         unnormalize: bool = True,
+        human_pred: np.ndarray | None = None,
     ) -> np.ndarray:
         if self.noise_pred_net is None or self.noise_scheduler is None:
             raise RuntimeError("Train or load a policy before sampling.")
@@ -243,9 +288,7 @@ class RobotDiffusionPolicy:
 
         self.noise_pred_net.eval()
         for t in self.noise_scheduler.timesteps:
-            t_b = torch.full((int(num_samples),), t, device=self.device, dtype=torch.long)
-            noise_pred = self.noise_pred_net(sample, t_b, global_cond=obs_cond)
-            sample = self.noise_scheduler.step(noise_pred, t, sample).prev_sample
+            sample = self._diffusion_step(sample, t, obs_cond, human_pred)
 
         out = sample.detach().cpu().numpy()
         if unnormalize:

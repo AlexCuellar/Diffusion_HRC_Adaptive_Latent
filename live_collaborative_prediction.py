@@ -264,10 +264,11 @@ def run_collaborative_video(
                 num_samples=int(num_robot_rollouts),
                 num_inference_steps=robot_num_inference_steps,
                 unnormalize=True,
+                human_pred=human_samples,
             )
         human_step = min(state_ep.shape[0] - 1, int(sim_step * dt / human_dt))
         robot_step = min(robot_samples.shape[1] - 1, int((sim_step % int(replan_every) + robot_obs_h) * dt / robot_dt))
-        print(human_step, robot_step)
+
         hx, hy = float(state_ep[human_step, 0]), float(state_ep[human_step, 1])
         rx, ry = float(robot_samples[0, robot_step, 0]), float(robot_samples[0, robot_step, 1])
 
@@ -321,7 +322,7 @@ def main() -> None:
     p.add_argument("--human-action-horizon", type=int, default=1)
     p.add_argument("--robot-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "robot_diffusion"))
     p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "collaborative_pred.mp4"))
-    p.add_argument("--num-human-rollouts", type=int, default=8)
+    p.add_argument("--num-human-rollouts", type=int, default=12)
     p.add_argument("--num-robot-rollouts", type=int, default=8)
     p.add_argument("--human-num-inference-steps", type=int, default=0)
     p.add_argument("--robot-num-inference-steps", type=int, default=0)
@@ -331,7 +332,7 @@ def main() -> None:
     p.add_argument("--robot-dt", type=float, default=0.05)
     p.add_argument("--max-traj-draw", type=int, default=8)
     p.add_argument("--replan-every", type=int, default=1, help="Re-sample both policies every N simulation steps; within a block, follow rollout index 0.")
-    p.add_argument("--max-steps", type=int, default=32, help="Safety cap if the task never completes.")
+    p.add_argument("--max-steps", type=int, default=200, help="Safety cap if the task never completes.")
     p.add_argument("--traj-line-width", type=int, default=2)
     p.add_argument("--personalize-iters", type=int, default=0, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
     p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
