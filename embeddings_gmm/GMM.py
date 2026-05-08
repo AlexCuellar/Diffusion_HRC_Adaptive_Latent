@@ -199,7 +199,11 @@ class AdaptiveBehaviorGMM:
         w = self.pi
 
         if d >= 2:
-            Z = X
+            # When D > 2, scatter must use the same PCA basis as the ellipses (was raw dims 0 vs 1).
+            if d > 2 and self.pca is not None:
+                Z = self.pca.transform(X)[:, :2]
+            else:
+                Z = X[:, :2]
             K = means.shape[0]
             fig, ax = plt.subplots(figsize=(7, 6))
             ax.scatter(Z[:, 0], Z[:, 1], s=14, c="#2c3e50", alpha=alpha_points, label="data", zorder=1)
@@ -210,6 +214,8 @@ class AdaptiveBehaviorGMM:
                     m = self.pca.transform(means[k : k + 1])
                     comp = self.pca.components_
                     mc = comp @ covs[k] @ comp.T
+                    mc = mc[:2, :2]
+                    m = m[:, :2]
                 else:
                     m = means[k : k + 1, :2]
                     mc = covs[k, :2, :2]
