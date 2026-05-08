@@ -6,7 +6,7 @@ Uses :class:`trajectory_embedding.dataset.FullTrajectoryDataset` with ``horizon`
 are **padded at the end** (``--pad-short zero`` or ``last``; default **zero** for this script).
 Longer episodes are truncated to the prefix. Normalization uses valid timesteps only (see dataset).
 
-Artifacts match the sine runner (``embeddings.npy``, ``train_meta.json``, ``encoder.pt``).
+Writes ``embeddings.npy``, ``train_meta.json``, and ``encoder.pt`` under ``--checkpoint-dir``.
 
 Run from repo root::
 

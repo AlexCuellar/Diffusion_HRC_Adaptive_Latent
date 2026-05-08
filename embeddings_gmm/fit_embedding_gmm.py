@@ -8,10 +8,10 @@ outputs (same ``(n_episodes, E)`` ``.npy`` layout).
 Example::
 
     python embeddings_gmm/fit_embedding_gmm.py \\
-        --dataset data/sine_neg_sine_100.zarr \\
-        --episode-embeddings checkpoints/trajectory_embedding_sine/embeddings.npy \\
-        --out checkpoints/embedding_gmm.joblib \\
-        --plot checkpoints/embedding_gmm_pca.png
+        --dataset data/fetch_human_data/human_03_aug.zarr \\
+        --episode-embeddings checkpoints/trajectory_vae_fetch/embeddings.npy \\
+        --out checkpoints/GMM/gmm_fetch.joblib \\
+        --plot results/plots/GMM/gmm_fetch_pca.png
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fetch (2D pixel) trajectory diffusion CLI: same model class as sine, fetch-oriented defaults + plots.
+Fetch (2D pixel) trajectory diffusion CLI: fetch-oriented defaults and plotting.
 """
 
 from __future__ import annotations
