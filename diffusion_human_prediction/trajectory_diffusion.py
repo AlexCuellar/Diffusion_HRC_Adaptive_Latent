@@ -1,7 +1,7 @@
 """
 Shared trajectory DDPM: :class:`TrajectoryDiffusion`, checkpoint I/O, normalization helpers.
 
-Domain-specific CLIs and plotting: ``diffusion_fetch.py`` (human prediction on fetch).
+Domain-specific CLIs and plotting: ``diffusion_human.py`` (human prediction on fetch).
 """
 
 from __future__ import annotations

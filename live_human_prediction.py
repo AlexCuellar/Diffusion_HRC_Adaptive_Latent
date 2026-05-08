@@ -267,8 +267,8 @@ def run_episode_video(
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "h_cyclic_aug.zarr"), help="Zarr with data/state (T,3) and meta/episode_ends.")
-    p.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic" / "embeddings.npy"), help="embeddings.npy used when training the diffusion model.",)
-    p.add_argument("--checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion_fetch_cyclic"), help="Trajectory diffusion checkpoint directory.",)
+    p.add_argument("--episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "human_vae_fetch_cyclic" / "embeddings.npy"), help="embeddings.npy used when training the diffusion model.",)
+    p.add_argument("--checkpoint", type=str, default=str(_ROOT / "checkpoints" / "human_diffusion_fetch_cyclic"), help="Trajectory diffusion checkpoint directory.",)
     p.add_argument("--embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch_cyclic.joblib"), help="AdaptiveBehaviorGMM joblib path.",)
     p.add_argument("--output", "-o", type=str, default=str(_ROOT / "results" / "videos" / "human_pred_replay_cyclic_personalized.mp4"), help="Output video path (e.g. out/replay.mp4).",)
     p.add_argument("--pred-horizon", type=int, default=32)
@@ -283,7 +283,7 @@ def main() -> None:
     p.add_argument("--traj-point-radius", type=int, default=4, help="Pixel radius for each predicted trajectory point (gradient blue→red along horizon).",)
     p.add_argument("--seed", type=int, default=None, help="RNG seed for episode choice.")
     p.add_argument("--episode-index", type=int, default=None, help="Fixed episode index (overrides random choice).")
-    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
+    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "human_vae_fetch_cyclic"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
     p.add_argument("--personalize-iters", type=int, default=0, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
     args = p.parse_args()
 

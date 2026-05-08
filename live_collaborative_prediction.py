@@ -315,8 +315,8 @@ def run_collaborative_video(
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--human-dataset", type=str, default=str(_ROOT / "data" / "fetch_human_data" / "h_cyclic_aug.zarr"))
-    p.add_argument("--human-episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic" / "embeddings.npy"))
-    p.add_argument("--human-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_diffusion_fetch_cyclic"))
+    p.add_argument("--human-episode-embeddings", type=str, default=str(_ROOT / "checkpoints" / "human_vae_fetch_cyclic" / "embeddings.npy"))
+    p.add_argument("--human-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "human_diffusion_fetch_cyclic"))
     p.add_argument("--human-embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch_cyclic.joblib"))
     p.add_argument("--human-pred-horizon", type=int, default=32)
     p.add_argument("--human-obs-horizon", type=int, default=2)
@@ -336,7 +336,7 @@ def main() -> None:
     p.add_argument("--max-steps", type=int, default=150, help="Safety cap if the task never completes.")
     p.add_argument("--traj-line-width", type=int, default=2)
     p.add_argument("--personalize-iters", type=int, default=0, help="If >0, encode the replayed episode with the VAE and run that many GMM update_posterior steps.")
-    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "trajectory_vae_fetch_cyclic"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
+    p.add_argument("--vae-checkpoint", type=str, default=str(_ROOT / "checkpoints" / "human_vae_fetch_cyclic"), help="Directory with encoder.pt + train_meta.json (trajectory VAE). Used with --personalize-iters.",)
     args = p.parse_args()
 
     run_collaborative_video(
