@@ -5,6 +5,11 @@ and **robot** diffusion policy (``RobotDiffusionPolicy``) run together. Each con
 re-plans on a fixed cadence; both models sample a batch of futures each time, and **all**
 sampled rollouts are overlaid (human trajectories in blue tones, robot in orange).
 
+If the robot checkpoint was trained with ``human_embedding`` in the zarr (collaborative teleop data),
+the robot policy is conditioned on the raw latent vector from ``--human-episode-embeddings`` for the
+replayed human episode index (same row order as the human zarr). Older checkpoints without
+embedding conditioning still use the optional human-prediction rollout resampling path.
+
 The episode runs until **all objects** are delivered (``FetchGame.is_task_done()``), then
 frames are written to a video.
 
@@ -223,6 +228,21 @@ def run_collaborative_video(
         emb = personalize_gmm_from_episode_embedding(td, enc, state_ep, human_ds, num_gmm_updates=int(personalize_iters))
         print(f"Personalized GMM with VAE embedding (dim {emb.shape[0]}), {int(personalize_iters)} update(s).")
 
+    emb_lookup = np.load(os.path.expanduser(human_episode_embeddings))
+    emb_lookup = np.asarray(emb_lookup, dtype=np.float32)
+    if emb_lookup.ndim != 2:
+        raise ValueError(f"human episode embeddings must be (n_episodes, E), got {emb_lookup.shape}")
+    if emb_lookup.shape[0] != n_eps:
+        raise ValueError(
+            f"embeddings rows ({emb_lookup.shape[0]}) must match human dataset episodes ({n_eps})"
+        )
+    robot_emb_row = np.asarray(emb_lookup[int(ep_idx)], dtype=np.float32).reshape(-1)
+    if int(getattr(robot_policy, "embedding_dim", 0) or 0) > 0:
+        if robot_emb_row.shape[0] != int(robot_policy.embedding_dim):
+            raise ValueError(
+                f"Robot policy expects embedding_dim={robot_policy.embedding_dim}, "
+                f"got row length {robot_emb_row.shape[0]} from {human_episode_embeddings}"
+            )
 
     pygame.init()
     env = FetchGame(_default_object_layout(), dt=dt)
@@ -258,15 +278,23 @@ def run_collaborative_video(
             )
 
             r_win = _obs_window_from_history(robot_hist, robot_obs_h, robot_obs_dim)
-            # r_n = normalize_data(r_win, robot_policy.stats["obs"]).astype(np.float32)
-            robot_samples = robot_policy.sample_trajectories(
-                r_win,
-                num_samples=int(num_robot_rollouts),
-                num_inference_steps=robot_num_inference_steps,
-                unnormalize=True,
-                human_pred=human_samples,
-                human_pred_dt=human_dt,
-            )
+            if getattr(robot_policy, "embedding_dim", 0) and int(robot_policy.embedding_dim) > 0:
+                robot_samples = robot_policy.sample_trajectories(
+                    r_win,
+                    num_samples=int(num_robot_rollouts),
+                    num_inference_steps=robot_num_inference_steps,
+                    unnormalize=True,
+                    human_embedding=robot_emb_row,
+                )
+            else:
+                robot_samples = robot_policy.sample_trajectories(
+                    r_win,
+                    num_samples=int(num_robot_rollouts),
+                    num_inference_steps=robot_num_inference_steps,
+                    unnormalize=True,
+                    human_pred=human_samples,
+                    human_pred_dt=human_dt,
+                )
         human_step = min(state_ep.shape[0] - 1, int(sim_step * dt / human_dt))
         robot_step = min(robot_samples.shape[1] - 1, int((sim_step % int(replan_every) + robot_obs_h) * dt / robot_dt))
 

@@ -90,6 +90,7 @@ class RobotDiffusionPolicy:
         self.action_horizon: int | None = None
         self.obs_dim: int | None = None
         self.action_dim: int | None = None
+        self.embedding_dim: int = 0
 
     def _build_model(self, action_dim: int, global_cond_dim: int) -> None:
         self.noise_pred_net = ConditionalUnet1D(
@@ -126,7 +127,8 @@ class RobotDiffusionPolicy:
     ) -> dict[str, Any]:
         action_dim = int(dataset.stats["action"]["min"].shape[0])
         obs_dim = int(dataset.stats["obs"]["min"].shape[0])
-        global_cond_dim = int(dataset.obs_horizon) * obs_dim
+        self.embedding_dim = int(getattr(dataset, "embedding_dim", 0) or 0)
+        global_cond_dim = int(dataset.obs_horizon) * obs_dim + self.embedding_dim
         self._build_model(action_dim, global_cond_dim)
         assert self.noise_pred_net is not None
         assert self.noise_scheduler is not None
@@ -160,6 +162,7 @@ class RobotDiffusionPolicy:
             "raw_pred_horizon": int(dataset.raw_pred_horizon),
             "action_dim": self.action_dim,
             "obs_dim": self.obs_dim,
+            "embedding_dim": int(self.embedding_dim),
             "dense_prefix": self.dense_prefix,
             "total_horizon": self.total_horizon,
             "sparse_stride": self.sparse_stride,
@@ -191,10 +194,12 @@ class RobotDiffusionPolicy:
         self.action_horizon = int(cfg["action_horizon"])
         self.obs_dim = int(cfg["obs_dim"])
         self.action_dim = int(cfg["action_dim"])
+        self.embedding_dim = int(cfg.get("embedding_dim", 0))
         self.num_train_timesteps = int(cfg.get("num_train_timesteps", self.num_train_timesteps))
         self.config = cfg
         self.stats = _load_stats(ckpt_dir / "norm_stats.json")
-        self._build_model(self.action_dim, self.obs_horizon * self.obs_dim)
+        global_cond_dim = self.obs_horizon * self.obs_dim + self.embedding_dim
+        self._build_model(self.action_dim, global_cond_dim)
         assert self.noise_pred_net is not None
         self.noise_pred_net.load_state_dict(torch.load(ckpt_dir / "noise_pred_net.pt", map_location=self.device))
 
@@ -281,6 +286,7 @@ class RobotDiffusionPolicy:
         unnormalize: bool = True,
         human_pred: np.ndarray | None = None,
         human_pred_dt: float = 0.1,
+        human_embedding: np.ndarray | None = None,
     ) -> np.ndarray:
         if self.noise_pred_net is None or self.noise_scheduler is None:
             raise RuntimeError("Train or load a policy before sampling.")
@@ -312,6 +318,35 @@ class RobotDiffusionPolicy:
         nobs = normalize_data(obs_np, self.stats["obs"]).astype(np.float32)
         obs_cond = torch.from_numpy(nobs).to(self.device).flatten(start_dim=1)
 
+        edim = int(self.embedding_dim or 0)
+        if edim > 0:
+            if human_embedding is None:
+                raise ValueError(
+                    "This policy uses human-trajectory embeddings; pass human_embedding=(E,) "
+                    "(raw latent, same space as trajectory VAE embeddings.npy rows)."
+                )
+            he = np.asarray(human_embedding, dtype=np.float32)
+            if he.ndim == 1:
+                he = np.tile(he.reshape(1, -1), (int(num_samples), 1))
+            elif he.ndim == 2:
+                if he.shape[0] == 1:
+                    he = np.tile(he, (int(num_samples), 1))
+                elif he.shape[0] != int(num_samples):
+                    raise ValueError(
+                        f"human_embedding batch ({he.shape[0]}) must be 1 or num_samples ({num_samples})"
+                    )
+            else:
+                raise ValueError(f"human_embedding must be (E,) or (B,E); got shape {he.shape}")
+            if he.shape[1] != edim:
+                raise ValueError(f"human_embedding dim {he.shape[1]} != policy embedding_dim {edim}")
+            if "embedding" not in self.stats:
+                raise RuntimeError("norm_stats.json missing 'embedding' stats for conditioned policy.")
+            he_n = normalize_data(he, self.stats["embedding"]).astype(np.float32)
+            obs_cond = torch.cat(
+                [obs_cond, torch.from_numpy(he_n).to(self.device).float()],
+                dim=-1,
+            )
+
         if num_inference_steps is None:
             num_inference_steps = int(self.noise_scheduler.config.num_train_timesteps)
         self.noise_scheduler.set_timesteps(int(num_inference_steps), device=self.device)
@@ -319,7 +354,8 @@ class RobotDiffusionPolicy:
 
         self.noise_pred_net.eval()
         for t in self.noise_scheduler.timesteps:
-            sample = self._diffusion_step(sample, t, obs_cond, human_pred, human_pred_dt)
+            rerank_pred = human_pred if edim == 0 else None
+            sample = self._diffusion_step(sample, t, obs_cond, rerank_pred, human_pred_dt)
 
         out = sample.detach().cpu().numpy()
         if unnormalize:

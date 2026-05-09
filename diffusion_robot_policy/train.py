@@ -52,7 +52,12 @@ def train(noise_pred_net, dataloader, noise_scheduler, device, obs_horizon, num_
                     obs_cond = nobs[:,:obs_horizon,:]
                     # (B, obs_horizon * obs_dim)
                     obs_cond = obs_cond.flatten(start_dim=1)
-
+                    if "embedding" in nbatch:
+                        emb = nbatch["embedding"].to(device).float()
+                        if emb.ndim == 3:
+                            emb = emb.squeeze(1)
+                        obs_cond = torch.cat([obs_cond, emb], dim=-1)
+                    # print(f"obs_cond shape: {obs_cond}")
                     # sample noise to add to actions
                     noise = torch.randn(naction.shape, device=device)
 

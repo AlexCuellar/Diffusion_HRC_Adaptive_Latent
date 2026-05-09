@@ -21,7 +21,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from diffusion_robot_policy.robot_diffusion import RobotDiffusionPolicy
-
+from embeddings_gmm.GMM import AdaptiveBehaviorGMM
+from diffusion_robot_policy.dataset import unnormalize_data
 try:
     from envs.fetch_env import HEIGHT, WIDTH, FetchGame
 except ImportError:
@@ -82,6 +83,7 @@ def _rollout_and_save_video(
     *,
     object_locations: list[tuple[float, float]],
     output_mp4: str,
+    human_embedding: np.ndarray,
     dt: float,
     max_steps: int,
     action_horizon: int,
@@ -99,7 +101,7 @@ def _rollout_and_save_video(
     for step in range(int(max_steps)):
         sim_t = float(step) * float(dt)
         obs_t = _obs_from_env(env, obs_dim, sim_t)
-        print(f"obs_t: {obs_t}")
+        # print(f"obs_t: {obs_t}")
         obs_hist.append(obs_t)
         if len(obs_hist) > obs_h:
             obs_hist = obs_hist[-obs_h:]
@@ -107,7 +109,8 @@ def _rollout_and_save_video(
         if current_plan is None or plan_idx >= len(current_plan) or step % max(1, int(replan_every)) == 0:
             obs_seq = np.stack(obs_hist, axis=0)
             print(f"obs_seq: {obs_seq[-1]}")
-            sampled = policy.sample_trajectories(obs_seq, num_samples=10, unnormalize=True)
+            emb_kw = {"human_embedding": human_embedding}
+            sampled = policy.sample_trajectories(obs_seq, num_samples=10, unnormalize=True, **emb_kw)
             current_plan = sampled[0][obs_h-1:, :]
             plan_idx = 0
 
@@ -134,8 +137,8 @@ def _rollout_and_save_video(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "r_cyclic_aug.zarr"))
-    parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "robot_diffusion_cyclic"))
+    parser.add_argument("--dataset", type=str, default=str(_ROOT / "data" / "fetch_robot_data" / "fetch_r_collaborative.zarr"))
+    parser.add_argument("--checkpoint-dir", type=str, default=str(_ROOT / "checkpoints" / "robot_diffusion_embed"))
     parser.add_argument("--load-checkpoint", type=str, default="")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--obs-horizon", type=int, default=2)
@@ -146,14 +149,16 @@ def main() -> None:
     parser.add_argument("--mode", type=str, choices=("sample", "rollout"), default="sample")
     parser.add_argument("--num-samples", type=int, default=10)
     parser.add_argument("--num-inference-steps", type=int, default=100)
-    parser.add_argument("--plot-path", type=str, default=str(_ROOT / "results" / "plots" / "robot_diffusion" / "sampled_trajectories_cyclic.png"))
-    parser.add_argument("--video-path", type=str, default=str(_ROOT / "results" / "videos" / "robot_diffusion_rollout_cyclic.mp4"))
+    parser.add_argument("--plot-path", type=str, default=str(_ROOT / "results" / "plots" / "robot_diffusion" / "sampled_trajectories_embed.png"))
+    parser.add_argument("--video-path", type=str, default=str(_ROOT / "results" / "videos" / "robot_diffusion_rollout_embed.mp4"))
+    parser.add_argument("--human-embedding-gmm", type=str, default=str(_ROOT / "checkpoints" / "GMM" / "gmm_fetch.joblib"))
     parser.add_argument("--max-trajectories-on-plot", type=int, default=80)
     parser.add_argument("--traj-line-width", type=int, default=2)
     parser.add_argument("--dt", type=float, default=0.05)
     parser.add_argument("--max-steps", type=int, default=200)
     parser.add_argument("--replan-every", type=int, default=16)
     parser.add_argument("--fps", type=int, default=10)
+    parser.add_argument("--human-embedding", action="store_true", help="When sampling/rollout with an embedding-conditioned policy, use a neutral raw embedding vector (zeros). " "Otherwise you must extend this CLI with a real collaborator embedding.")
     args = parser.parse_args()
 
     policy = RobotDiffusionPolicy(device=args.device)
@@ -180,7 +185,13 @@ def main() -> None:
         print(f"Trained policy on {info['num_samples']} windows; saved to {args.checkpoint_dir}")
 
     object_locations = _default_object_centers()
-
+    emb_kw = {}
+    gmm = AdaptiveBehaviorGMM.load(args.human_embedding_gmm)
+    # SAMPLE NUM_SAMPLES EMBEDDINGS FROM THE GMM
+    human_embedding = np.asarray(gmm.sample_behavior(int(args.num_samples)), dtype=np.float32)
+    # NORMALIZE THE EMBEDDINGS
+    human_embedding = unnormalize_data(human_embedding, policy.stats["embedding"])
+    emb_kw["human_embedding"] = human_embedding
     if args.mode == "sample":
         obs_dim = int(policy.obs_dim or 2)
         obs_h = int(policy.obs_horizon or args.obs_horizon)
@@ -193,6 +204,7 @@ def main() -> None:
             num_samples=int(args.num_samples),
             num_inference_steps=int(args.num_inference_steps),
             unnormalize=True,
+            **emb_kw,
         )
         _plot_sampled_trajectories(
             trajectories,
@@ -207,6 +219,7 @@ def main() -> None:
         policy,
         object_locations=object_locations,
         output_mp4=os.path.expanduser(args.video_path),
+        human_embedding=human_embedding,
         dt=float(args.dt),
         max_steps=int(args.max_steps),
         action_horizon=int(args.action_horizon),

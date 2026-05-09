@@ -108,6 +108,13 @@ class PushTStateDataset(torch.utils.data.Dataset):
             # (N, obs_dim)
             'obs': dataset_root['data']['state'][:]
         }
+        self.embedding_dim = 0
+        if "human_embedding" in dataset_root["data"]:
+            he = np.asarray(dataset_root["data"]["human_embedding"][:], dtype=np.float32)
+            if he.ndim != 2:
+                raise ValueError(f"human_embedding must be (N, E), got {he.shape}")
+            train_data["human_embedding"] = he
+            self.embedding_dim = int(he.shape[1])
         print("ACTION SHAPE: ", train_data["action"].shape)
         print("OBS SHAPE: ", train_data["obs"].shape)
         # Marks one-past the last index for each episode
@@ -140,6 +147,9 @@ class PushTStateDataset(torch.utils.data.Dataset):
         for key, data in train_data.items():
             stats[key] = get_data_stats(data)
             normalized_train_data[key] = normalize_data(data, stats[key])
+        if self.embedding_dim > 0:
+            stats["embedding"] = stats.pop("human_embedding")
+            normalized_train_data["embedding"] = normalized_train_data.pop("human_embedding")
 
         self.indices = indices
         self.stats = stats
@@ -172,4 +182,15 @@ class PushTStateDataset(torch.utils.data.Dataset):
         # discard unused observations
         nsample['obs'] = nsample['obs'][:self.obs_horizon,:]
         nsample['action'] = nsample['action'][self.action_sample_indices, :]
+        if self.embedding_dim > 0:
+            emb_win = sample_sequence(
+                train_data=self.normalized_train_data,
+                sequence_length=self.raw_pred_horizon,
+                buffer_start_idx=buffer_start_idx,
+                buffer_end_idx=buffer_end_idx,
+                sample_start_idx=sample_start_idx,
+                sample_end_idx=sample_end_idx,
+            )["embedding"]
+            # Constant within an episode; any timestep from the window matches the collaborator embedding.
+            nsample["embedding"] = emb_win[0].reshape(1, -1).astype(np.float32)
         return nsample
