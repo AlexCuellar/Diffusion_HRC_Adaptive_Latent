@@ -40,6 +40,11 @@ class RobotDiffusionPolicy:
 
     Uses mixed-horizon action indices by default:
     dense_prefix=16, total_horizon=64, sparse_stride=4.
+
+    For embedding-conditioned checkpoints, optionally attach an
+    :class:`~embeddings_gmm.GMM.AdaptiveBehaviorGMM` via :meth:`load_embedding_gmm`; then
+    :meth:`sample_trajectories` can draw latents from it when ``human_embedding`` is omitted
+    (same idea as human ``TrajectoryDiffusion``).
     """
 
     def __init__(
@@ -91,6 +96,13 @@ class RobotDiffusionPolicy:
         self.obs_dim: int | None = None
         self.action_dim: int | None = None
         self.embedding_dim: int = 0
+        self._embedding_gmm: Any | None = None
+
+    def load_embedding_gmm(self, path: str | Path) -> None:
+        """Load a fitted :class:`embeddings_gmm.GMM.AdaptiveBehaviorGMM` (joblib) for sampling-time latents."""
+        from embeddings_gmm.GMM import AdaptiveBehaviorGMM
+
+        self._embedding_gmm = AdaptiveBehaviorGMM.load(path)
 
     def _build_model(self, action_dim: int, global_cond_dim: int) -> None:
         self.noise_pred_net = ConditionalUnet1D(
@@ -287,6 +299,7 @@ class RobotDiffusionPolicy:
         human_pred: np.ndarray | None = None,
         human_pred_dt: float = 0.1,
         human_embedding: np.ndarray | None = None,
+        embedding_gmm: Any | None = None,
     ) -> np.ndarray:
         if self.noise_pred_net is None or self.noise_scheduler is None:
             raise RuntimeError("Train or load a policy before sampling.")
@@ -320,30 +333,31 @@ class RobotDiffusionPolicy:
 
         edim = int(self.embedding_dim or 0)
         if edim > 0:
-            if human_embedding is None:
-                raise ValueError(
-                    "This policy uses human-trajectory embeddings; pass human_embedding=(E,) "
-                    "(raw latent, same space as trajectory VAE embeddings.npy rows)."
-                )
-            he = np.asarray(human_embedding, dtype=np.float32)
-            if he.ndim == 1:
-                he = np.tile(he.reshape(1, -1), (int(num_samples), 1))
-            elif he.ndim == 2:
-                if he.shape[0] == 1:
-                    he = np.tile(he, (int(num_samples), 1))
-                elif he.shape[0] != int(num_samples):
-                    raise ValueError(
-                        f"human_embedding batch ({he.shape[0]}) must be 1 or num_samples ({num_samples})"
-                    )
-            else:
-                raise ValueError(f"human_embedding must be (E,) or (B,E); got shape {he.shape}")
-            if he.shape[1] != edim:
-                raise ValueError(f"human_embedding dim {he.shape[1]} != policy embedding_dim {edim}")
             if "embedding" not in self.stats:
                 raise RuntimeError("norm_stats.json missing 'embedding' stats for conditioned policy.")
-            he_n = normalize_data(he, self.stats["embedding"]).astype(np.float32)
+            if human_embedding is not None:
+                he = np.asarray(human_embedding, dtype=np.float32)
+                if he.ndim == 1:
+                    he = np.tile(he.reshape(1, -1), (int(num_samples), 1))
+                elif he.ndim == 2 and he.shape[0] == 1:
+                    he = np.tile(he, (int(num_samples), 1))
+                if he.shape[1] != edim:
+                    raise ValueError(f"human_embedding dim {he.shape[1]} != policy embedding_dim {edim}")
+                emb_part = normalize_data(he, self.stats["embedding"]).astype(np.float32)
+            else:
+                gmm_src = embedding_gmm if embedding_gmm is not None else self._embedding_gmm
+                if gmm_src is None:
+                    raise RuntimeError(
+                        "Embedding-conditioned policy: pass human_embedding= (raw), or call "
+                        "load_embedding_gmm(path), or pass embedding_gmm= to sample_trajectories."
+                    )
+                gd = int(gmm_src.embedding_dim)
+                if gd != edim:
+                    raise ValueError(f"GMM embedding dim {gd} != policy embedding_dim {edim}")
+                # Same convention as human trajectory diffusion: GMM lives in normalized embedding space.
+                emb_part = np.asarray(gmm_src.sample_behavior(int(num_samples)), dtype=np.float32)
             obs_cond = torch.cat(
-                [obs_cond, torch.from_numpy(he_n).to(self.device).float()],
+                [obs_cond, torch.from_numpy(emb_part).to(self.device).float()],
                 dim=-1,
             )
 

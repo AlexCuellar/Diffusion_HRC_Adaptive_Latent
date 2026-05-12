@@ -83,7 +83,6 @@ def _rollout_and_save_video(
     *,
     object_locations: list[tuple[float, float]],
     output_mp4: str,
-    human_embedding: np.ndarray,
     dt: float,
     max_steps: int,
     action_horizon: int,
@@ -109,8 +108,7 @@ def _rollout_and_save_video(
         if current_plan is None or plan_idx >= len(current_plan) or step % max(1, int(replan_every)) == 0:
             obs_seq = np.stack(obs_hist, axis=0)
             print(f"obs_seq: {obs_seq[-1]}")
-            emb_kw = {"human_embedding": human_embedding}
-            sampled = policy.sample_trajectories(obs_seq, num_samples=10, unnormalize=True, **emb_kw)
+            sampled = policy.sample_trajectories(obs_seq, num_samples=10, unnormalize=True)
             current_plan = sampled[0][obs_h-1:, :]
             plan_idx = 0
 
@@ -158,7 +156,7 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=200)
     parser.add_argument("--replan-every", type=int, default=16)
     parser.add_argument("--fps", type=int, default=10)
-    parser.add_argument("--human-embedding", action="store_true", help="When sampling/rollout with an embedding-conditioned policy, use a neutral raw embedding vector (zeros). " "Otherwise you must extend this CLI with a real collaborator embedding.")
+    parser.add_argument("--personalization-iters", type=int, default=50, help="If >0, run this many GMM update_posterior steps on the policy's loaded GMM before rollout.")
     args = parser.parse_args()
 
     policy = RobotDiffusionPolicy(device=args.device)
@@ -185,13 +183,11 @@ def main() -> None:
         print(f"Trained policy on {info['num_samples']} windows; saved to {args.checkpoint_dir}")
 
     object_locations = _default_object_centers()
-    emb_kw = {}
-    gmm = AdaptiveBehaviorGMM.load(args.human_embedding_gmm)
-    # SAMPLE NUM_SAMPLES EMBEDDINGS FROM THE GMM
-    human_embedding = np.asarray(gmm.sample_behavior(int(args.num_samples)), dtype=np.float32)
-    # NORMALIZE THE EMBEDDINGS
-    human_embedding = unnormalize_data(human_embedding, policy.stats["embedding"])
-    emb_kw["human_embedding"] = human_embedding
+    policy.load_embedding_gmm(args.human_embedding_gmm)
+    sampled_embedding = policy._embedding_gmm.sample_behavior(1)    
+    for _ in range(int(args.personalization_iters)):
+        policy._embedding_gmm.update_posterior(sampled_embedding)
+    print(f"GMM personalized with {int(args.personalization_iters)} update_posterior step(s)")
     if args.mode == "sample":
         obs_dim = int(policy.obs_dim or 2)
         obs_h = int(policy.obs_horizon or args.obs_horizon)
@@ -204,7 +200,6 @@ def main() -> None:
             num_samples=int(args.num_samples),
             num_inference_steps=int(args.num_inference_steps),
             unnormalize=True,
-            **emb_kw,
         )
         _plot_sampled_trajectories(
             trajectories,
@@ -219,7 +214,6 @@ def main() -> None:
         policy,
         object_locations=object_locations,
         output_mp4=os.path.expanduser(args.video_path),
-        human_embedding=human_embedding,
         dt=float(args.dt),
         max_steps=int(args.max_steps),
         action_horizon=int(args.action_horizon),
